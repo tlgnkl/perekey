@@ -80,10 +80,24 @@ struct FocusTracker<Element: Equatable> {
     /// When the focus became known with a caret that cannot be read, while
     /// the same element is read again (`caretRetryOffsets`).
     private var blind: Blind?
+    /// How many times another element restarted the tries in this episode of
+    /// blindness. A and B of one field alternate in some apps (each answer is
+    /// another AX element); without a budget every swap would start the tries
+    /// again, for ever. Reset by a switch, `lost`, a readable caret.
+    private var blindRestarts = 0
+
+    /// Restarts of the caret tries by another element in one episode.
+    static var maxBlindRestarts: Int { 2 }
 
     /// The caret retries after a switch: when the focus became known blind,
     /// and the tries at the caret so far (failed reads count too).
-    private struct Blind { var since: Double; var reads = 0 }
+    /// `fromSwitch`: the episode began with the switch to the app, not with a
+    /// move inside it.
+    private struct Blind { var since: Double; var reads = 0; var fromSwitch = false }
+    /// The last `found` kept the tries of the blind element it replaced.
+    private var blindContinued = false
+    /// The last `found` began tries of its own.
+    private var blindRestarted = false
 
     /// The focus is not known since the last switch: a read may be tried again.
     var isWaiting: Bool { switchedAt != nil }
@@ -97,6 +111,7 @@ struct FocusTracker<Element: Equatable> {
         afterSwitch = switched
         reads = 0
         blind = nil
+        blindRestarts = 0
         return publish(focus, .moved, always: switched)
     }
 
@@ -114,21 +129,23 @@ struct FocusTracker<Element: Equatable> {
         switchedAt = nil
         settlingSince = nil
         blind = nil
+        blindRestarts = 0
         return publish(focus, .moved, always: false)
     }
 
     /// The read of the focused element named `element`, whose focus is `focus`.
     mutating func read(_ element: Element, focus: Focus, at time: Double) -> Step {
         reads += 1
-        let rereadsCaret = switchedAt == nil && blind != nil && element == self.element
+        let rereadsCaret = switchedAt == nil && blind != nil
         // The same element, now without a known focus, in the blind phase: a
         // failed try at the caret. It is not published: the focus stays as it was.
-        if rereadsCaret, !focus.isKnown {
+        if rereadsCaret, element == self.element, !focus.isKnown {
             blind?.reads += 1
             return Step(publication: nil, note: nil)
         }
         var step = found(element, focus, at: time, byNotification: false)
-        if rereadsCaret, blind != nil { blind?.reads += 1 }
+        // A try at the caret, also when the read named the same field as another element.
+        if rereadsCaret, blind != nil, !blindRestarted { blind?.reads += 1 }
         if step.note == nil, isWaiting, retryDelay(at: time) == nil { step.note = .gaveUp(reads: reads) }
         return step
     }
@@ -162,14 +179,31 @@ struct FocusTracker<Element: Equatable> {
         if change == .moved, let since = settlingSince, time - since <= Self.settleWindow,
            focus.isSecureField == lastPublished?.isSecureField { change = .resolved }
         let otherElement = !first && element != new
-        if element != new { settlingSince = nil; blind = nil }
+        // AX often answers for one field with different elements (TextEdit,
+        // Safari: the blind answer, then the readable one 0.1–0.3 s later, and
+        // the two can alternate). While the tries of a blind caret that began
+        // with the switch go on, another element of the same kind is that field
+        // again: a refinement, the word stays, the tries go on and are counted
+        // together. A Tab or a click in that second is taken for it: the core
+        // keeps a word it would have dropped. After the tries it is a move.
+        blindContinued = false
+        blindRestarted = false
+        let old = blind
+        if otherElement, switchedAt == nil, focus.isKnown, let old, old.fromSwitch,
+           old.reads < Self.caretRetryOffsets.count,
+           time - old.since <= (Self.caretRetryOffsets.last ?? 0) + Self.settleWindow,
+           focus.isSecureField == lastPublished?.isSecureField {
+            blindContinued = true
+            change = .resolved
+        }
+        if element != new { settlingSince = nil; blind = blindContinued ? old : nil }
         element = new
         var note: Note?
         if let switchedAt, focus.isKnown {
             note = .known(seconds: time - switchedAt, reads: reads, byNotification: byNotification)
             self.switchedAt = nil
             settlingSince = afterSwitch ? time : nil
-            blind = afterSwitch && !focus.caretReadable && !focus.isSecureField ? Blind(since: time) : nil
+            blind = afterSwitch && !focus.caretReadable && !focus.isSecureField ? Blind(since: time, fromSwitch: true) : nil
         } else if let current = blind, focus.isKnown {
             if focus.caretReadable {
                 note = .caretReadable(seconds: time - current.since, reads: current.reads + 1)
@@ -182,9 +216,13 @@ struct FocusTracker<Element: Equatable> {
         // refinement after a switch (`.resolved`) and a move inside the app
         // (Tab, a click) alike: the old element's tries ended with it.
         var startedRetries = false
-        if otherElement, switchedAt == nil, focus.isKnown, !focus.caretReadable, !focus.isSecureField {
+        if focus.isKnown, focus.caretReadable { blindRestarts = 0 }
+        if otherElement, !blindContinued, switchedAt == nil, focus.isKnown, !focus.caretReadable, !focus.isSecureField,
+           blindRestarts < Self.maxBlindRestarts {
+            blindRestarts += 1
             blind = Blind(since: time)
             startedRetries = true
+            blindRestarted = true
         }
         let publication = publish(focus, change, always: change == .moved)
         if publication == nil, byNotification, !first { note = .sameElement }

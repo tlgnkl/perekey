@@ -380,6 +380,78 @@ struct FocusTrackerTests {
         #expect(tracker.retryDelay(at: 0) == nil)
     }
 
+    @Test func failedReadsInTheBlindPhaseUseUpTheRetries() {
+        var tracker = Tracker()
+        let blind = Focus(bundleID: app, caretReadable: false)
+        _ = tracker.activated(unknown, switched: true, at: 0)
+        _ = tracker.read(7, focus: blind, at: 0.006)
+        var now = 0.006
+        var steps = 0
+        while let delay = tracker.retryDelay(at: now), steps <= Tracker.caretRetryOffsets.count {
+            now += delay
+            _ = tracker.readFailed(at: now)
+            steps += 1
+        }
+        #expect(tracker.retryDelay(at: now) == nil)
+        #expect(steps <= Tracker.caretRetryOffsets.count)
+    }
+
+    @Test func unknownReadOfTheSameElementInTheBlindPhaseIsATryNotAPublication() {
+        var tracker = Tracker()
+        let blind = Focus(bundleID: app, caretReadable: false)
+        _ = tracker.activated(unknown, switched: true, at: 0)
+        _ = tracker.read(7, focus: blind, at: 0.006)
+        var now = 0.006
+        var steps = 0
+        while let delay = tracker.retryDelay(at: now), steps <= Tracker.caretRetryOffsets.count {
+            now += delay
+            #expect(tracker.read(7, focus: unknown, at: now) == .init(publication: nil, note: nil))
+            steps += 1
+        }
+        #expect(steps == Tracker.caretRetryOffsets.count)
+        #expect(tracker.lastPublished == blind)
+    }
+
+    @Test func notificationAfterGivingUpStartsTheCaretRetries() {
+        var tracker = Tracker()
+        let blind = Focus(bundleID: app, caretReadable: false)
+        _ = tracker.activated(unknown, switched: true, at: 0)
+        var now = 0.0
+        _ = tracker.readFailed(at: now)
+        while let delay = tracker.retryDelay(at: now) { now += delay; _ = tracker.readFailed(at: now) }
+        #expect(tracker.retryDelay(at: now) == nil)
+        _ = tracker.notified(7, focus: blind, at: now + 0.2)
+        #expect(tracker.retryDelay(at: now + 0.2) != nil)
+    }
+
+    @Test func lostAndRefreshedInTheBlindPhase() {
+        let blind = Focus(bundleID: app, caretReadable: false)
+        var tracker = Tracker()
+        _ = tracker.activated(unknown, switched: true, at: 0)
+        _ = tracker.read(7, focus: blind, at: 0.006)
+        tracker.refreshed()
+        #expect(tracker.retryDelay(at: 0.006) != nil, "a refresh does not end the retries")
+        _ = tracker.lost(unknown)
+        #expect(tracker.retryDelay(at: 0.006) == nil)
+    }
+
+    @Test func passwordFieldAfterASwitchIsNotRetried() {
+        var tracker = Tracker()
+        let secure = Focus(bundleID: app, isSecureField: true, caretReadable: false)
+        _ = tracker.activated(unknown, switched: true, at: 0)
+        _ = tracker.read(7, focus: secure, at: 0.006)
+        #expect(tracker.retryDelay(at: 0.006) == nil)
+    }
+
+    @Test func anotherElementThroughReadEndsTheCaretRetries() {
+        var tracker = Tracker()
+        let blind = Focus(bundleID: app, caretReadable: false)
+        _ = tracker.activated(unknown, switched: true, at: 0)
+        _ = tracker.read(7, focus: blind, at: 0)
+        _ = tracker.read(8, focus: blind, at: 5)
+        #expect(tracker.retryDelay(at: 5) == nil)
+    }
+
     @Test func switchStartsOver() {
         var tracker = Tracker()
         _ = tracker.activated(unknown, switched: true, at: 0)

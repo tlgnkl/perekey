@@ -74,8 +74,11 @@ struct FocusTracker<Element: Equatable> {
     private var afterSwitch = false
     /// When the focus became known with a caret that cannot be read, while
     /// the same element is read again (`caretRetryOffsets`).
-    private var blindSince: Double?
-    private var blindReads = 0
+    private var blind: Blind?
+
+    /// The caret retries after a switch: when the focus became known blind,
+    /// and the tries at the caret so far (failed reads count too).
+    private struct Blind { var since: Double; var reads = 0 }
 
     /// The focus is not known since the last switch: a read may be tried again.
     var isWaiting: Bool { switchedAt != nil }
@@ -88,29 +91,39 @@ struct FocusTracker<Element: Equatable> {
         settlingSince = nil
         afterSwitch = switched
         reads = 0
-        blindSince = nil
+        blind = nil
         return publish(focus, .moved, always: switched)
     }
 
     /// The same app is read again (`FocusObserver.refresh()`): the first
     /// other element after it is a new place, not the settling of a switch.
-    mutating func refreshed() { settlingSince = nil; blindSince = nil }
+    /// The caret retries go on: `refresh()` comes from Secure Input turning
+    /// off (and 150 ms later again), which can fall right after a switch; the
+    /// reread it makes is one more try at the caret, and another element ends
+    /// the retries anyway.
+    mutating func refreshed() { settlingSince = nil }
 
     /// Accessibility stopped answering for good (the permission was revoked).
     mutating func lost(_ focus: Focus) -> Publication? {
         element = nil
         switchedAt = nil
         settlingSince = nil
-        blindSince = nil
+        blind = nil
         return publish(focus, .moved, always: false)
     }
 
     /// The read of the focused element named `element`, whose focus is `focus`.
     mutating func read(_ element: Element, focus: Focus, at time: Double) -> Step {
         reads += 1
-        let rereadsCaret = switchedAt == nil && blindSince != nil
+        let rereadsCaret = switchedAt == nil && blind != nil
+        // The same element, now without a known focus, in the blind phase: a
+        // failed try at the caret. It is not published: the focus stays as it was.
+        if rereadsCaret, element == self.element, !focus.isKnown {
+            blind?.reads += 1
+            return Step(publication: nil, note: nil)
+        }
         var step = found(element, focus, at: time, byNotification: false)
-        if rereadsCaret, blindSince != nil { blindReads += 1 }
+        if rereadsCaret, blind != nil { blind?.reads += 1 }
         if step.note == nil, isWaiting, retryDelay(at: time) == nil { step.note = .gaveUp(reads: reads) }
         return step
     }
@@ -118,6 +131,7 @@ struct FocusTracker<Element: Equatable> {
     /// The read named no element.
     mutating func readFailed(at time: Double) -> Note? {
         reads += 1
+        if switchedAt == nil, blind != nil { blind?.reads += 1 }
         return isWaiting && retryDelay(at: time) == nil ? .gaveUp(reads: reads) : nil
     }
 
@@ -129,8 +143,8 @@ struct FocusTracker<Element: Equatable> {
     /// Seconds until the next read, nil when there is none: the focus is
     /// known, or every retry is used.
     func retryDelay(at time: Double) -> Double? {
-        if switchedAt == nil, let blindSince, blindReads < Self.caretRetryOffsets.count {
-            return max(0, blindSince + Self.caretRetryOffsets[blindReads] - time)
+        if switchedAt == nil, let blind, blind.reads < Self.caretRetryOffsets.count {
+            return max(0, blind.since + Self.caretRetryOffsets[blind.reads] - time)
         }
         guard let switchedAt, reads >= 1, reads <= Self.retryOffsets.count else { return nil }
         return max(0, switchedAt + Self.retryOffsets[reads - 1] - time)
@@ -142,21 +156,20 @@ struct FocusTracker<Element: Equatable> {
         // A change of the field's kind (password or not) is never the same place.
         if change == .moved, let since = settlingSince, time - since <= Self.settleWindow,
            focus.isSecureField == lastPublished?.isSecureField { change = .resolved }
-        if element != new { settlingSince = nil; blindSince = nil }
+        if element != new { settlingSince = nil; blind = nil }
         element = new
         var note: Note?
         if let switchedAt, focus.isKnown {
             note = .known(seconds: time - switchedAt, reads: reads, byNotification: byNotification)
             self.switchedAt = nil
             settlingSince = afterSwitch ? time : nil
-            blindReads = 0
-            blindSince = afterSwitch && !focus.caretReadable && !focus.isSecureField ? time : nil
-        } else if let since = blindSince, focus.isKnown {
+            blind = afterSwitch && !focus.caretReadable && !focus.isSecureField ? Blind(since: time) : nil
+        } else if let current = blind, focus.isKnown {
             if focus.caretReadable {
-                note = .caretReadable(seconds: time - since, reads: blindReads + 1)
-                blindSince = nil
-            } else if blindReads + 1 >= Self.caretRetryOffsets.count, !byNotification {
-                note = .caretBlind(reads: blindReads + 1)
+                note = .caretReadable(seconds: time - current.since, reads: current.reads + 1)
+                blind = nil
+            } else if current.reads + 1 >= Self.caretRetryOffsets.count, !byNotification {
+                note = .caretBlind(reads: current.reads + 1)
             }
         }
         let publication = publish(focus, change, always: change == .moved)

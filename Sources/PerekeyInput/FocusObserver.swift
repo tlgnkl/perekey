@@ -254,7 +254,14 @@ private final class Worker: @unchecked Sendable {
         // kind, and the core forgets the word. The element published already,
         // or the first one after a switch, is not (`FocusTracker`).
         apply(tracker.notified(Element(element: element), focus: focus(of: element), at: Self.now))
-        if !tracker.isWaiting, tracker.retryDelay(at: Self.now) == nil { cancelRetry() }
+        // The notification can start the caret retries (or end them): the timer
+        // follows the tracker, not the schedule from before it.
+        if let delay = tracker.retryDelay(at: Self.now) {
+            cancelRetry()
+            scheduleRetry(after: delay)
+        } else if !tracker.isWaiting {
+            cancelRetry()
+        }
     }
 
     private func scheduleRetry(after delay: Double) {

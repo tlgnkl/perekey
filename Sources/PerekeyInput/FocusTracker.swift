@@ -57,7 +57,8 @@ struct FocusTracker<Element: Equatable> {
         case caretBlind(reads: Int)
         /// Another element became the focus with a caret that cannot be read
         /// yet: its own tries at the caret begin (`caretRetryOffsets`).
-        case caretRetryStarted
+        /// `sinceKnown`: seconds since the focus became known after a switch, nil without one.
+        case caretRetryStarted(sinceKnown: Double?)
         /// The caret became readable `seconds` after the focus was known.
         case caretReadable(seconds: Double, reads: Int)
     }
@@ -98,6 +99,8 @@ struct FocusTracker<Element: Equatable> {
     private var blindContinued = false
     /// The last `found` began tries of its own.
     private var blindRestarted = false
+    /// When the focus became known after the last switch (`afterSwitch` only).
+    private var knownAt: Double?
 
     /// The focus is not known since the last switch: a read may be tried again.
     var isWaiting: Bool { switchedAt != nil }
@@ -112,6 +115,7 @@ struct FocusTracker<Element: Equatable> {
         reads = 0
         blind = nil
         blindRestarts = 0
+        knownAt = nil
         return publish(focus, .moved, always: switched)
     }
 
@@ -130,6 +134,7 @@ struct FocusTracker<Element: Equatable> {
         settlingSince = nil
         blind = nil
         blindRestarts = 0
+        knownAt = nil
         return publish(focus, .moved, always: false)
     }
 
@@ -189,19 +194,26 @@ struct FocusTracker<Element: Equatable> {
         blindContinued = false
         blindRestarted = false
         let old = blind
-        if otherElement, switchedAt == nil, focus.isKnown, let old, old.fromSwitch,
-           old.reads < Self.caretRetryOffsets.count,
-           time - old.since <= (Self.caretRetryOffsets.last ?? 0) + Self.settleWindow,
+        // The episode is told by the time of the switch, not by the tries: a
+        // restart or a used-up try count must not end it (live 30.11, TextEdit).
+        if otherElement, switchedAt == nil, focus.isKnown, let knownAt,
+           lastPublished?.isKnown == true, lastPublished?.caretReadable == false,
+           time - knownAt <= (Self.caretRetryOffsets.last ?? 0) + Self.settleWindow,
            focus.isSecureField == lastPublished?.isSecureField {
             blindContinued = true
             change = .resolved
         }
-        if element != new { settlingSince = nil; blind = blindContinued ? old : nil }
+        var carried = old
+        if blindContinued, carried == nil, !focus.caretReadable, !focus.isSecureField {
+            carried = Blind(since: knownAt ?? time, fromSwitch: true)
+        }
+        if element != new { settlingSince = nil; blind = blindContinued ? carried : nil }
         element = new
         var note: Note?
         if let switchedAt, focus.isKnown {
             note = .known(seconds: time - switchedAt, reads: reads, byNotification: byNotification)
             self.switchedAt = nil
+            knownAt = afterSwitch ? time : nil
             settlingSince = afterSwitch ? time : nil
             blind = afterSwitch && !focus.caretReadable && !focus.isSecureField ? Blind(since: time, fromSwitch: true) : nil
         } else if let current = blind, focus.isKnown {
@@ -216,6 +228,7 @@ struct FocusTracker<Element: Equatable> {
         // refinement after a switch (`.resolved`) and a move inside the app
         // (Tab, a click) alike: the old element's tries ended with it.
         var startedRetries = false
+        var restartedSinceKnown: Double?
         if focus.isKnown, focus.caretReadable { blindRestarts = 0 }
         if otherElement, !blindContinued, switchedAt == nil, focus.isKnown, !focus.caretReadable, !focus.isSecureField,
            blindRestarts < Self.maxBlindRestarts {
@@ -223,10 +236,11 @@ struct FocusTracker<Element: Equatable> {
             blind = Blind(since: time)
             startedRetries = true
             blindRestarted = true
+            restartedSinceKnown = knownAt.map { time - $0 }
         }
         let publication = publish(focus, change, always: change == .moved)
         if publication == nil, byNotification, !first { note = .sameElement }
-        if startedRetries { note = .caretRetryStarted }
+        if startedRetries { note = .caretRetryStarted(sinceKnown: restartedSinceKnown) }
         return Step(publication: publication, note: note)
     }
 

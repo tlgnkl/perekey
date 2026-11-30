@@ -487,7 +487,19 @@ struct FocusTrackerTests {
         var now = 0.002
         _ = tracker.read(7, focus: blind, at: now)
         while let delay = tracker.retryDelay(at: now) { now += delay; _ = tracker.read(7, focus: blind, at: now) }
-        #expect(tracker.read(8, focus: known, at: now + 0.1).publication == .init(focus: known, change: .moved))
+        #expect(tracker.read(8, focus: known, at: now + 0.3).publication == .init(focus: known, change: .moved))
+    }
+
+    @Test func usedUpTriesDoNotEndTheEpisodeBeforeItsTime() {
+        // The episode is told by the time since the focus was known, not by the tries.
+        var tracker = Tracker()
+        let blind = Focus(bundleID: app, caretReadable: false)
+        _ = tracker.activated(unknown, switched: true, at: 0)
+        _ = tracker.read(7, focus: blind, at: 0.002)
+        var now = 0.002
+        while let delay = tracker.retryDelay(at: now) { now += delay; _ = tracker.readFailed(at: now) }
+        let step = tracker.read(8, focus: known, at: now + 0.05)
+        #expect(step.publication == .init(focus: known, change: .resolved))
     }
 
     @Test func otherReadableElementAfterAReadableOneIsAMoveEvenInsideTheSecond() {
@@ -513,7 +525,7 @@ struct FocusTrackerTests {
         _ = tracker.read(7, focus: known, at: 0.01)
         let moved = tracker.notified(8, focus: blind, at: 3)
         #expect(moved.publication == .init(focus: blind, change: .moved))
-        #expect(moved.note == .caretRetryStarted)
+        #expect(isRetryStarted(moved.note))
         let delay = tracker.retryDelay(at: 3)
         #expect(delay != nil)
         #expect(tracker.read(8, focus: known, at: 3 + (delay ?? 0)).publication
@@ -540,7 +552,7 @@ struct FocusTrackerTests {
         // A used all its tries. B, blind, comes later (Tab): tries of its own.
         now += 2
         let moved = tracker.notified(8, focus: blind, at: now)
-        #expect(moved.note == .caretRetryStarted)
+        #expect(isRetryStarted(moved.note))
         #expect(abs((tracker.retryDelay(at: now) ?? -1) - Tracker.caretRetryOffsets[0]) < 1e-9,
                 "the first offset of B counts from its appearance, A's tries count nothing")
         var tries = 0
@@ -578,26 +590,69 @@ struct FocusTrackerTests {
         var now = 0.001
         var id = 7
         var steps = 0
+        var restarts = 0
         while tracker.retryDelay(at: now) != nil, steps < 50 {
             now += 0.2
             id = id == 7 ? 8 : 7
-            _ = tracker.notified(id, focus: blind, at: now)
+            if isRetryStarted(tracker.notified(id, focus: blind, at: now).note) { restarts += 1 }
             steps += 1
         }
         #expect(tracker.retryDelay(at: now) == nil)
+        #expect(restarts == Tracker.maxBlindRestarts, "the budget is spent, not exceeded")
         #expect(steps <= 12, "the episode lasts about a second, then the budget of restarts")
     }
 
+    private func isRetryStarted(_ note: Tracker.Note?) -> Bool {
+        if case .caretRetryStarted = note { return true }
+        return false
+    }
+
+    @Test func chainAThenBThenReadableCIsOneEpisode() {
+        // Live 30.11, TextEdit: blind A, blind B in the settle window, readable C ~0.1 s later.
+        for (byNotification, bAt, cAt) in [(true, 0.05, 0.15), (false, 0.05, 0.15), (true, 0.14, 0.25), (false, 0.1, 0.3)] {
+            var tracker = Tracker()
+            let blind = Focus(bundleID: app, caretReadable: false)
+            _ = tracker.activated(unknown, switched: true, at: 0)
+            _ = tracker.read(7, focus: blind, at: 0.002)
+            _ = byNotification ? tracker.notified(8, focus: blind, at: bAt) : tracker.read(8, focus: blind, at: bAt)
+            let step = tracker.read(9, focus: known, at: cAt)
+            #expect(step.publication == .init(focus: known, change: .resolved), "the word stays")
+            if case .caretReadable = step.note {} else { Issue.record("no note: \(String(describing: step.note))") }
+        }
+    }
+
     @Test func aReadableCaretRestoresTheBudget() {
-        var tracker = Tracker()
+        // Restarts outside the window use the budget; a readable element gives it back.
+        func spend(_ tracker: inout Tracker, from start: Double) -> Double {
+            let blind = Focus(bundleID: app, caretReadable: false)
+            var now = start
+            for id in 20..<(20 + Tracker.maxBlindRestarts) {
+                now += 2
+                _ = tracker.notified(id, focus: blind, at: now)
+            }
+            return now
+        }
         let blind = Focus(bundleID: app, caretReadable: false)
-        _ = tracker.activated(unknown, switched: true, at: 0)
-        _ = tracker.read(7, focus: blind, at: 0.001)
-        _ = tracker.notified(8, focus: blind, at: 0.01)
-        _ = tracker.notified(9, focus: blind, at: 0.02)
-        _ = tracker.notified(10, focus: known, at: 1)
-        _ = tracker.notified(11, focus: blind, at: 2)
-        #expect(tracker.retryDelay(at: 2) != nil)
+        var withReset = Tracker()
+        _ = withReset.activated(unknown, switched: true, at: 0)
+        _ = withReset.read(7, focus: known, at: 0.001)
+        var now = spend(&withReset, from: 0.001)
+        now += 2
+        _ = withReset.notified(30, focus: known, at: now)
+        now += 2
+        let step = withReset.notified(31, focus: blind, at: now)
+        #expect(isRetryStarted(step.note))
+        #expect(withReset.retryDelay(at: now) != nil, "the budget is back after a readable caret")
+
+        var without = Tracker()
+        _ = without.activated(unknown, switched: true, at: 0)
+        _ = without.read(7, focus: known, at: 0.001)
+        now = spend(&without, from: 0.001)
+        // let the last tries of the second restart run out, then one more blind element
+        while let delay = without.retryDelay(at: now) { now += delay; _ = without.read(20 + Tracker.maxBlindRestarts - 1, focus: blind, at: now) }
+        now += 2
+        _ = without.notified(31, focus: blind, at: now)
+        #expect(without.retryDelay(at: now) == nil, "no budget left without a readable step")
     }
 
     @Test func refreshesBetweenBlindReadsDoNotExtendTheRetriesForEver() {

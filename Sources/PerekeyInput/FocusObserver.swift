@@ -254,7 +254,14 @@ private final class Worker: @unchecked Sendable {
         // kind, and the core forgets the word. The element published already,
         // or the first one after a switch, is not (`FocusTracker`).
         apply(tracker.notified(Element(element: element), focus: focus(of: element), at: Self.now))
-        if !tracker.isWaiting { cancelRetry() }
+        // The notification can start the caret retries (or end them): the timer
+        // follows the tracker, not the schedule from before it.
+        if let delay = tracker.retryDelay(at: Self.now) {
+            cancelRetry()
+            scheduleRetry(after: delay)
+        } else if !tracker.isWaiting {
+            cancelRetry()
+        }
     }
 
     private func scheduleRetry(after delay: Double) {
@@ -276,7 +283,9 @@ private final class Worker: @unchecked Sendable {
     private func focus(of element: AXUIElement) -> Focus {
         var value: CFTypeRef?
         let status = AXUIElementCopyAttributeValue(element, kAXSubroleAttribute as CFString, &value)
-        return FocusObserver.focus(bundleID: app?.bundleID, subroleError: status, subrole: value as? String)
+        var focus = FocusObserver.focus(bundleID: app?.bundleID, subroleError: status, subrole: value as? String)
+        focus.caretReadable = TextProbe.canReadCaretText(of: element)
+        return focus
     }
 
     private func apply(_ step: FocusTracker<Element>.Step) {
@@ -301,6 +310,14 @@ private final class Worker: @unchecked Sendable {
             log.info("Focus: \(app, privacy: .public) reported the same element again, the word stays")
         case let .gaveUp(reads):
             log.info("Focus unknown in \(app, privacy: .public) after \(reads, privacy: .public) reads, waits for a notification")
+        case let .caretBlind(reads):
+            log.info("Focus: the text before the caret stays unreadable in \(app, privacy: .public) after \(reads, privacy: .public) tries, short words are not carried")
+        case let .caretRetryStarted(sinceKnown):
+            let after = sinceKnown.map { String(Int($0 * 1000)) + " ms after the focus was known" } ?? "outside a switch"
+            log.info("Focus: another element in \(app, privacy: .public) with an unreadable caret, the caret is read again (\(after, privacy: .public))")
+        case let .caretReadable(seconds, reads):
+            let ms = seconds * 1000
+            log.info("Focus: the caret text is readable in \(app, privacy: .public) \(ms, format: .fixed(precision: 0), privacy: .public) ms later, by try \(reads, privacy: .public)")
         case nil:
             break
         }

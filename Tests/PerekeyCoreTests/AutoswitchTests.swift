@@ -41,6 +41,30 @@ private let ru = Fixture.russian.id
         }
     }
 
+    /// "Ghb" starts a Russian word and switches at the third key; the digits and the symbol come later and
+    /// show a password: the whole word goes back to the layout it was typed in.
+    @Test(arguments: ["Ghbdtn123! ", "Gthdjt227 ", "Cntgtyb709 "])
+    func aPasswordSwitchedInsideTheWordGoesBack(typed: String) {
+        var desk = Desk()
+        desk.type(typed)
+        #expect(desk.text == typed)
+        #expect(desk.appLayout == en)
+    }
+
+    @Test func aWordWithoutDigitsStillSwitchesInside() {
+        var desk = Desk()
+        desk.type("ghbdtn ")
+        #expect(desk.text == "привет ")
+        #expect(desk.appLayout == ru)
+    }
+
+    @Test func aUnitAfterANumberStaysAsTyped() {
+        var desk = Desk(current: Fixture.russian.id)
+        desk.type("205 шт ", on: Fixture.russian)
+        #expect(desk.text == "205 шт ")
+        #expect(desk.appLayout == ru)
+    }
+
     @Test func markAfterASwitchInsideTheWordIsOneCorrection() throws {
         var desk = Desk()
         desk.type("ytn, ")

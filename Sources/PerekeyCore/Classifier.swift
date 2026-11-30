@@ -146,6 +146,10 @@ public struct Classifier: Sendable {
         /// The word starts a sentence: after `. ! ?`, a line end, or at the
         /// start of a field. Read by `Options.shortWordSentenceStart` only.
         public var startsSentence = false
+        /// The word before is a number ("205", "15:30"): the word judged is its unit ("шт", "гб", "руб"),
+        /// and a unit is no reason to switch: the short-word rule keeps a Cyrillic one. A Latin letter after
+        /// a number ("241 b" is "241 и") is as likely a slip as a unit, and decides as before.
+        public var followsNumber = false
 
         /// The language the previous word was judged to be in, e.g. "ru".
         public var previousLanguage: String? { recent.latest }
@@ -804,7 +808,7 @@ public struct Classifier: Sendable {
             // says little about the language of the next one.
             let fresh = options.shortWordSentenceStart && context.startsSentence
             let wins: Bool
-            if typed.letters == 0
+            if typed.letters == 0 || (context.followsNumber && typedCode != "en")
                 || (!fresh && context.previousLanguage == typedCode && !isMixed(context.recent, typedCode, otherCode))
             {
                 wins = false

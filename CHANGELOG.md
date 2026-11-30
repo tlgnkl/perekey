@@ -82,6 +82,17 @@ differently, what was fixed.
 
 ### Fixed
 
+- **Passwords and codes are not switched on their first letters.** A password
+  such as «Ghbdtn123!» or a captcha began like a Russian word, and Perekey
+  switched it after the third letter, before the digits came. Now, when the word
+  ends and the whole of it is a password, has digits, a capital inside or is
+  noise, Perekey returns it to the layout you typed it in. On the quality bench
+  the harm to passwords fell from 340 to 5 per thousand.
+
+- **A unit after a number stays as typed.** «205 шт», «445 мб» and «570 руб»
+  turned into «205 in», «445 v,» and «570 he,». A short word after a number is
+  no longer switched by the short-word rule.
+
 - **Retyping a first word works again in TextEdit and Notes.** Right after
   Perekey typed a word at the start of a sentence, macOS capitalized it
   («привет» became «Привет»). Perekey then found the word changed, did

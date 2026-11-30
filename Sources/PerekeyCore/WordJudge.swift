@@ -242,6 +242,7 @@ struct WordJudge: Sendable {
             context.startsSentence = sentenceStartOfWord(in: buffer)
                 && !Self.isInitial(buffer.previousWord, layouts: layouts)
         }
+        context.followsNumber = Self.isNumber(buffer.previousWord, layouts: layouts)
         // The word before is read for every context the classifier judges
         // with, the verdict's, the explanation's and the choice's alike, and
         // only while the limit is above 0.
@@ -723,6 +724,15 @@ struct WordJudge: Sendable {
         self.carriedInside = 0
         if switching == .switchedInside {
             switching = .suppressed
+            // The whole word is a guard's: digits, a password, a capital inside. The switch inside
+            // it was a guess on the first keys, and the end shows it wrong.
+            if carriedInside == 0, let auto, let source = switchedFrom.flatMap({ layouts[$0] }),
+               let retype = revertAfterSwitch(buffer, auto: auto, source: source, held: endsLine ? nil : stroke,
+                                              heldKeyCode: key.keyCode, layouts: layouts, settings: settings)
+            {
+                record(source.language)
+                return .retype(retype)
+            }
             if let auto, let source = switchedFrom.flatMap({ layouts[$0] }),
                var retype = marksAfterSwitch(buffer, auto: auto, source: source, held: endsLine ? nil : stroke,
                                              heldKeyCode: key.keyCode, undoable: !endsLine, layouts: layouts,
@@ -1081,6 +1091,37 @@ struct WordJudge: Sendable {
                                                         other: other, context: wordContext, explaining: true),
                   focus: focus)
         }
+        return retype
+    }
+
+    /// The end of a word switched inside it: the whole word, read as it was typed, is kept by a guard of
+    /// the token's shape (digits, a password in both readings, a capital inside with nothing frequent to
+    /// switch to). The first keys of "Ghbdtn123!" read as "Привет" and switched it at the third key; the
+    /// digits and the symbol come later. The whole word goes back to the layout it was typed in, as one
+    /// correction that stands for the switch inside the word, as the one at the boundary would have kept
+    /// it. Not undoable: the undo of a revert would put the guess back.
+    private func revertAfterSwitch(_ buffer: WordBuffer, auto: AutoContext, source: LayoutMap, held: KeyStroke?,
+                                   heldKeyCode: UInt16, layouts: LayoutState, settings: Settings) -> WordRetype?
+    {
+        guard wordIsPlain(buffer, layouts: layouts) else { return nil }
+        let strokes = buffer.entries.lazy.map(\.stroke)
+        let whole = auto.classifier.classify(strokes, typed: source, other: auto.typed, context: contextAtJudge)
+        guard whole.verdict == .keep, whole.reason == .passwordLike || whole.reason == .digits else { return nil }
+        // Letters, then digits and marks, and no letter after them: «Ghbdtn123!», «wowSeems+». A URL, a path
+        // or «Covid-19» has a mark between the letters and the digits, and the switch inside it was right:
+        // its first keys are a Latin word.
+        guard let shown = Self.text(of: buffer.entries, in: auto.typed) else { return nil }
+        let head = shown.prefix(while: \.isLetter)
+        let tail = shown.dropFirst(head.count)
+        guard !head.isEmpty, !tail.contains(where: \.isLetter),
+              tail.first?.isASCII == true && tail.first?.isNumber == true || !tail.contains(where: \.isNumber)
+        else { return nil }
+        let back = AutoContext(classifier: auto.classifier, typed: auto.typed, other: source, candidates: [source])
+        guard var retype = autoRetype(back, buffer.entries[...], held: held, heldKeyCode: heldKeyCode, midWord: false,
+                                      undoable: false, corrects: false, layouts: layouts, settings: settings)
+        else { return nil }
+        retype.decision = auto.classifier.classify(strokes, typed: source, other: auto.typed,
+                                                   context: contextAtJudge, explaining: true)
         return retype
     }
 
@@ -1640,6 +1681,23 @@ struct WordJudge: Sendable {
             }
         }
         return letters == 1 && period
+    }
+
+    /// The word is a number: digits, with the marks inside it ("15:30", "3,5"), and no letter.
+    static func isNumber(_ entries: ArraySlice<WordBuffer.Entry>?, layouts: LayoutState) -> Bool {
+        guard let entries else { return false }
+        var digits = 0
+        for entry in entries where !entry.isGap {
+            guard let text = layouts[entry.layout]?.text(for: entry.stroke) else { return false }
+            for scalar in text.unicodeScalars {
+                if Reading.isDigit(scalar.value) {
+                    digits += 1
+                } else if !".,:-/%".unicodeScalars.contains(scalar) {
+                    return false
+                }
+            }
+        }
+        return digits > 0
     }
 
     /// Whether the stroke ends a sentence in this layout: `. ! ? …`.

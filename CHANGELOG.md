@@ -87,11 +87,17 @@ differently, what was fixed.
   switched it after the third letter, before the digits came. Now, when the word
   ends and the whole of it is letters followed by digits and marks, or a
   password, Perekey returns it to the layout you typed it in. On the quality
-  bench the harm to passwords fell from 340 to 13 per thousand.
+  bench the harm to passwords fell from 340 to 13 per thousand. The price: a
+  Russian word with a digit typed in Latin letters («привет2», typed «ghbdtn2»)
+  now stays «ghbdtn2». The rule «a word with digits stays as typed» always held at
+  the end of a word; the early switch used to mend it by chance, and the return
+  does not.
 
 - **A unit after a number stays as typed.** «205 шт», «445 мб» and «570 руб»
-  turned into «205 in», «445 v,» and «570 he,». A short Cyrillic word after a
-  number is no longer switched by the short-word rule.
+  turned into «205 in», «445 v,» and «570 he,». A Cyrillic unit of measure after
+  a number (an abbreviation without a vowel, or a word whose English reading
+  ends in a mark) is no longer switched by the short-word rule. Other short
+  words after a number switch as before: «10 ещ 20» is still «10 to 20».
 
 - **Retyping a first word works again in TextEdit and Notes.** Right after
   Perekey typed a word at the start of a sentence, macOS capitalized it

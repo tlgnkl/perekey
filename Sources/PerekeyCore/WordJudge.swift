@@ -1107,15 +1107,33 @@ struct WordJudge: Sendable {
         let strokes = buffer.entries.lazy.map(\.stroke)
         let whole = auto.classifier.classify(strokes, typed: source, other: auto.typed, context: contextAtJudge)
         guard whole.verdict == .keep, whole.reason == .passwordLike || whole.reason == .digits else { return nil }
-        // Letters, then digits and marks, and no letter after them: «Ghbdtn123!», «wowSeems+». A URL, a path
-        // or «Covid-19» has a mark between the letters and the digits, and the switch inside it was right:
-        // its first keys are a Latin word.
-        guard let shown = Self.text(of: buffer.entries, in: auto.typed) else { return nil }
-        let head = shown.prefix(while: \.isLetter)
-        let tail = shown.dropFirst(head.count)
-        guard !head.isEmpty, !tail.contains(where: \.isLetter),
-              tail.first?.isASCII == true && tail.first?.isNumber == true || !tail.contains(where: \.isNumber)
-        else { return nil }
+        // Letters, then digits and marks, and no letter after them: «Ghbdtn123!», «wowSeems+», «Других60»
+        // («Lheub[60»: the `[` is «х»). The letters at the start are the letters of the reading shown; after
+        // them a key counts as a letter only when both readings read it as one: the marks `, . ; ' [ ]` are
+        // letters in the Russian reading («Ghbdtn123;» ends in «ж»), and no word ends there. A URL, a path or
+        // «Covid-19» has a mark between the letters and the digits, and the switch inside it was right: its
+        // first keys are a Latin word.
+        var headLength = 0
+        var inHead = true
+        var digits = false
+        var firstAfterHead: Character?
+        for entry in buffer.entries where !entry.isSpace {
+            guard let typedText = source.text(for: entry.stroke), let shownText = auto.typed.text(for: entry.stroke)
+            else { return nil }
+            let shownLetter = shownText.allSatisfy(\.isLetter)
+            if inHead, shownLetter {
+                headLength += 1
+                continue
+            }
+            if inHead {
+                inHead = false
+                firstAfterHead = typedText.first
+            }
+            if shownLetter, typedText.allSatisfy(\.isLetter) { return nil }
+            if typedText.allSatisfy({ $0.isASCII && $0.isNumber }) { digits = true }
+        }
+        let digitFirst = firstAfterHead.map { $0.isASCII && $0.isNumber } ?? false
+        guard headLength > 0, !inHead, digitFirst || !digits else { return nil }
         let back = AutoContext(classifier: auto.classifier, typed: auto.typed, other: source, candidates: [source])
         guard var retype = autoRetype(back, buffer.entries[...], held: held, heldKeyCode: heldKeyCode, midWord: false,
                                       undoable: false, corrects: false, layouts: layouts, settings: settings)
@@ -1683,10 +1701,12 @@ struct WordJudge: Sendable {
         return letters == 1 && period
     }
 
-    /// The word is a number: digits, with the marks inside it ("15:30", "3,5"), and no letter.
+    /// The word is a number: digits, with the marks inside it ("15:30", "3,5"), no letter, and it ends in a
+    /// digit or a percent sign: "1." is a list marker, "5." the end of a sentence.
     static func isNumber(_ entries: ArraySlice<WordBuffer.Entry>?, layouts: LayoutState) -> Bool {
         guard let entries else { return false }
         var digits = 0
+        var last: Unicode.Scalar?
         for entry in entries where !entry.isGap {
             guard let text = layouts[entry.layout]?.text(for: entry.stroke) else { return false }
             for scalar in text.unicodeScalars {
@@ -1695,9 +1715,11 @@ struct WordJudge: Sendable {
                 } else if !".,:-/%".unicodeScalars.contains(scalar) {
                     return false
                 }
+                last = scalar
             }
         }
-        return digits > 0
+        guard digits > 0, let last else { return false }
+        return Reading.isDigit(last.value) || last == "%"
     }
 
     /// Whether the stroke ends a sentence in this layout: `. ! ? …`.

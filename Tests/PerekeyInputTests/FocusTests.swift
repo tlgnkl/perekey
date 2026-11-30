@@ -368,7 +368,7 @@ struct FocusTrackerTests {
         let blind = Focus(bundleID: app, caretReadable: false)
         _ = tracker.activated(unknown, switched: true, at: 0)
         _ = tracker.read(7, focus: blind, at: 0)
-        _ = tracker.notified(8, focus: blind, at: 5)
+        _ = tracker.notified(8, focus: known, at: 5)
         #expect(tracker.retryDelay(at: 5) == nil)
     }
 
@@ -448,8 +448,66 @@ struct FocusTrackerTests {
         let blind = Focus(bundleID: app, caretReadable: false)
         _ = tracker.activated(unknown, switched: true, at: 0)
         _ = tracker.read(7, focus: blind, at: 0)
-        _ = tracker.read(8, focus: blind, at: 5)
+        _ = tracker.read(8, focus: known, at: 5)
         #expect(tracker.retryDelay(at: 5) == nil)
+    }
+
+    @Test func blindElementInTheSettleWindowGetsItsOwnRetries() {
+        // Live 30.11, TextEdit: A is blind at 1 ms, B follows within the window.
+        var tracker = Tracker()
+        let blind = Focus(bundleID: app, caretReadable: false)
+        _ = tracker.activated(unknown, switched: true, at: 0)
+        _ = tracker.read(7, focus: blind, at: 0.001)
+        let second = tracker.notified(8, focus: blind, at: 0.06)
+        #expect(second.note == .caretRetryStarted)
+        let delay = tracker.retryDelay(at: 0.06)
+        #expect(delay != nil, "B is read again")
+        #expect(abs((delay ?? 0) - (0.06 + Tracker.caretRetryOffsets[0] - 0.06)) < 1e-9, "from the moment B appeared")
+        let step = tracker.read(8, focus: known, at: 0.06 + (delay ?? 0))
+        #expect(step.publication == .init(focus: known, change: .resolved), "the word stays")
+        #expect(tracker.retryDelay(at: 0.3) == nil)
+    }
+
+    @Test func blindElementMovedInsideTheAppGetsItsOwnRetries() {
+        var tracker = Tracker()
+        let blind = Focus(bundleID: app, caretReadable: false)
+        _ = tracker.activated(unknown, switched: true, at: 0)
+        _ = tracker.read(7, focus: known, at: 0.01)
+        let moved = tracker.notified(8, focus: blind, at: 3)
+        #expect(moved.publication == .init(focus: blind, change: .moved))
+        #expect(moved.note == .caretRetryStarted)
+        let delay = tracker.retryDelay(at: 3)
+        #expect(delay != nil)
+        #expect(tracker.read(8, focus: known, at: 3 + (delay ?? 0)).publication
+            == .init(focus: known, change: .resolved))
+    }
+
+    @Test func secureElementAfterABlindOneGetsNoRetries() {
+        var tracker = Tracker()
+        let blind = Focus(bundleID: app, caretReadable: false)
+        let secure = Focus(bundleID: app, isSecureField: true, caretReadable: false)
+        _ = tracker.activated(unknown, switched: true, at: 0)
+        _ = tracker.read(7, focus: blind, at: 0.001)
+        _ = tracker.notified(8, focus: secure, at: 0.05)
+        #expect(tracker.retryDelay(at: 0.05) == nil)
+    }
+
+    @Test func retriesOfTheNewElementAreLimitedAndTheOldOnesCountNothing() {
+        var tracker = Tracker()
+        let blind = Focus(bundleID: app, caretReadable: false)
+        _ = tracker.activated(unknown, switched: true, at: 0)
+        var now = 0.001
+        _ = tracker.read(7, focus: blind, at: now)
+        now = tracker.retryDelay(at: now).map { now + $0 } ?? now
+        _ = tracker.read(7, focus: blind, at: now)  // one try used on A
+        _ = tracker.notified(8, focus: blind, at: now)
+        var tries = 0
+        while let delay = tracker.retryDelay(at: now), tries <= Tracker.caretRetryOffsets.count {
+            now += delay
+            _ = tracker.read(8, focus: blind, at: now)
+            tries += 1
+        }
+        #expect(tries == Tracker.caretRetryOffsets.count, "B has all its tries, and no more")
     }
 
     @Test func switchStartsOver() {

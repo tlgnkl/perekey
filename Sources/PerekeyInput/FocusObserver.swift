@@ -312,6 +312,8 @@ private final class Worker: @unchecked Sendable {
             log.info("Focus unknown in \(app, privacy: .public) after \(reads, privacy: .public) reads, waits for a notification")
         case let .caretBlind(reads):
             log.info("Focus: the text before the caret stays unreadable in \(app, privacy: .public) after \(reads, privacy: .public) tries, short words are not carried")
+        case .caretRetryStarted:
+            log.info("Focus: another element in \(app, privacy: .public) with an unreadable caret, the caret is read again")
         case let .caretReadable(seconds, reads):
             let ms = seconds * 1000
             log.info("Focus: the caret text is readable in \(app, privacy: .public) \(ms, format: .fixed(precision: 0), privacy: .public) ms later, by try \(reads, privacy: .public)")

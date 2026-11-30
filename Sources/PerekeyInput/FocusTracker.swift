@@ -33,7 +33,9 @@ struct FocusTracker<Element: Equatable> {
     /// `kAXValue` (TextEdit, Safari: the first read, ~6 ms after the switch,
     /// says "blind"), and no notification follows for the same element. The
     /// answer that turns readable is published as a refinement (`.resolved`):
-    /// the word stays. Only after a switch, only while the answer is false.
+    /// the word stays. The first element only after a switch; every other element
+    /// that becomes the focus blind starts its own tries, also inside the app (Tab, a click).
+    /// Only while the answer is false.
     static var caretRetryOffsets: [Double] { [0.1, 0.25, 0.5, 1.0] }
 
     struct Publication: Equatable {
@@ -53,6 +55,9 @@ struct FocusTracker<Element: Equatable> {
         /// The focus is known but its text before the caret is not readable:
         /// short words are not carried. `reads` counts the tries at the caret.
         case caretBlind(reads: Int)
+        /// Another element became the focus with a caret that cannot be read
+        /// yet: its own tries at the caret begin (`caretRetryOffsets`).
+        case caretRetryStarted
         /// The caret became readable `seconds` after the focus was known.
         case caretReadable(seconds: Double, reads: Int)
     }
@@ -115,10 +120,10 @@ struct FocusTracker<Element: Equatable> {
     /// The read of the focused element named `element`, whose focus is `focus`.
     mutating func read(_ element: Element, focus: Focus, at time: Double) -> Step {
         reads += 1
-        let rereadsCaret = switchedAt == nil && blind != nil
+        let rereadsCaret = switchedAt == nil && blind != nil && element == self.element
         // The same element, now without a known focus, in the blind phase: a
         // failed try at the caret. It is not published: the focus stays as it was.
-        if rereadsCaret, element == self.element, !focus.isKnown {
+        if rereadsCaret, !focus.isKnown {
             blind?.reads += 1
             return Step(publication: nil, note: nil)
         }
@@ -156,6 +161,7 @@ struct FocusTracker<Element: Equatable> {
         // A change of the field's kind (password or not) is never the same place.
         if change == .moved, let since = settlingSince, time - since <= Self.settleWindow,
            focus.isSecureField == lastPublished?.isSecureField { change = .resolved }
+        let otherElement = !first && element != new
         if element != new { settlingSince = nil; blind = nil }
         element = new
         var note: Note?
@@ -172,8 +178,17 @@ struct FocusTracker<Element: Equatable> {
                 note = .caretBlind(reads: current.reads + 1)
             }
         }
+        // Another element, blind: its own tries at the caret, from now on. The
+        // refinement after a switch (`.resolved`) and a move inside the app
+        // (Tab, a click) alike: the old element's tries ended with it.
+        var startedRetries = false
+        if otherElement, switchedAt == nil, focus.isKnown, !focus.caretReadable, !focus.isSecureField {
+            blind = Blind(since: time)
+            startedRetries = true
+        }
         let publication = publish(focus, change, always: change == .moved)
         if publication == nil, byNotification, !first { note = .sameElement }
+        if startedRetries { note = .caretRetryStarted }
         return Step(publication: publication, note: note)
     }
 

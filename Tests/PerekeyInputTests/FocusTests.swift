@@ -313,6 +313,73 @@ struct FocusTrackerTests {
         #expect(tracker.read(7, focus: known, at: 0.05).publication == .init(focus: known, change: .resolved))
     }
 
+    @Test func caretTurningReadableIsARefinementNotAMove() {
+        // TextEdit, Safari: the first read ~6 ms after the switch is blind.
+        var tracker = Tracker()
+        let blind = Focus(bundleID: app, caretReadable: false)
+        _ = tracker.activated(unknown, switched: true, at: 0)
+        let first = tracker.read(7, focus: blind, at: 0.006)
+        #expect(first.publication == .init(focus: blind, change: .resolved))
+        let delay = tracker.retryDelay(at: 0.006)
+        #expect(delay != nil, "the caret is read again while false")
+        let step = tracker.read(7, focus: known, at: 0.006 + (delay ?? 0))
+        #expect(step.publication == .init(focus: known, change: .resolved), "the word stays")
+        #expect(tracker.retryDelay(at: 0.2) == nil)
+        if case .caretReadable = step.note {} else { Issue.record("no note: \(String(describing: step.note))") }
+    }
+
+    @Test func caretReadableAtFirstIsNotReadAgainOrPublishedAgain() {
+        var tracker = Tracker()
+        _ = tracker.activated(unknown, switched: true, at: 0)
+        _ = tracker.read(7, focus: known, at: 0.006)
+        #expect(tracker.retryDelay(at: 0.006) == nil)
+        #expect(tracker.read(7, focus: known, at: 0.1).publication == nil)
+        #expect(tracker.notified(7, focus: known, at: 0.2).publication == nil)
+    }
+
+    @Test func notificationRefinesTheCaretToo() {
+        var tracker = Tracker()
+        let blind = Focus(bundleID: app, caretReadable: false)
+        _ = tracker.activated(unknown, switched: true, at: 0)
+        _ = tracker.read(7, focus: blind, at: 0.006)
+        #expect(tracker.notified(7, focus: known, at: 0.05).publication == .init(focus: known, change: .resolved))
+        #expect(tracker.retryDelay(at: 0.05) == nil)
+    }
+
+    @Test func blindCaretIsReadAgainOnlyWithinTheOffsets() {
+        var tracker = Tracker()
+        let blind = Focus(bundleID: app, caretReadable: false)
+        _ = tracker.activated(unknown, switched: true, at: 0)
+        var now = 0.0
+        var step = tracker.read(7, focus: blind, at: now)
+        var tries = 0
+        while let delay = tracker.retryDelay(at: now) {
+            now += delay
+            step = tracker.read(7, focus: blind, at: now)
+            #expect(step.publication == nil, "a blind answer again is not published")
+            tries += 1
+        }
+        #expect(tries == Tracker.caretRetryOffsets.count)
+        #expect(step.note == .caretBlind(reads: tries))
+    }
+
+    @Test func anotherElementEndsTheCaretRetries() {
+        var tracker = Tracker()
+        let blind = Focus(bundleID: app, caretReadable: false)
+        _ = tracker.activated(unknown, switched: true, at: 0)
+        _ = tracker.read(7, focus: blind, at: 0)
+        _ = tracker.notified(8, focus: blind, at: 5)
+        #expect(tracker.retryDelay(at: 5) == nil)
+    }
+
+    @Test func blindAfterAPlainRereadIsNotRetried() {
+        var tracker = Tracker()
+        let blind = Focus(bundleID: app, caretReadable: false)
+        _ = tracker.activated(unknown, switched: false, at: 0)
+        _ = tracker.read(7, focus: blind, at: 0)
+        #expect(tracker.retryDelay(at: 0) == nil)
+    }
+
     @Test func switchStartsOver() {
         var tracker = Tracker()
         _ = tracker.activated(unknown, switched: true, at: 0)

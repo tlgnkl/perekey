@@ -254,7 +254,7 @@ private final class Worker: @unchecked Sendable {
         // kind, and the core forgets the word. The element published already,
         // or the first one after a switch, is not (`FocusTracker`).
         apply(tracker.notified(Element(element: element), focus: focus(of: element), at: Self.now))
-        if !tracker.isWaiting { cancelRetry() }
+        if !tracker.isWaiting, tracker.retryDelay(at: Self.now) == nil { cancelRetry() }
     }
 
     private func scheduleRetry(after delay: Double) {
@@ -303,6 +303,11 @@ private final class Worker: @unchecked Sendable {
             log.info("Focus: \(app, privacy: .public) reported the same element again, the word stays")
         case let .gaveUp(reads):
             log.info("Focus unknown in \(app, privacy: .public) after \(reads, privacy: .public) reads, waits for a notification")
+        case let .caretBlind(reads):
+            log.info("Focus: the text before the caret stays unreadable in \(app, privacy: .public) after \(reads, privacy: .public) tries, short words are not carried")
+        case let .caretReadable(seconds, reads):
+            let ms = seconds * 1000
+            log.info("Focus: the caret text is readable in \(app, privacy: .public) \(ms, format: .fixed(precision: 0), privacy: .public) ms later, by try \(reads, privacy: .public)")
         case nil:
             break
         }

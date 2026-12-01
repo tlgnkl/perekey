@@ -94,8 +94,8 @@ comes with a `.sha256` file:
   sound of an app, as two tracks). See "Transcripts and calls" below.
 - **Private.** Typed text is never saved: it lives in memory only. With "My words"
   (on by default, Settings → Privacy), Perekey keeps keyed fingerprints of the
-  words you type often, and the key is in your keychain, so the words cannot
-  be read from the file.
+  words you type, with counts (a word counts after 5 times on 3 different days),
+  and the key is in your keychain, so the words cannot be read from the file.
   Speech models run on your Mac. The
   network is used to check for updates, and for what you start yourself:
   downloading a speech model and sending text or sound to a server you set up.

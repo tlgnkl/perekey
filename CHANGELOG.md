@@ -18,7 +18,15 @@ differently, what was fixed.
   the start: after you type a word 5 times on 3 different days it stops
   switching and fixing it. If you turned the switch on before and off again,
   or turned it off yourself, it stays off. You can turn it off any time in
-  Settings → Privacy, and «Erase my words» deletes what was kept.
+  Settings → Privacy, and «Erase my words» deletes what was kept. Perekey keeps
+  a keyed fingerprint and a count of each word you type (up to 20,000 words
+  waiting for 60 days each), never the word; a word counts after 5 times on
+  3 different days. The keychain is asked without any window: if it is locked,
+  or the key was made by a build of another signature (a dev build), the words
+  are simply unavailable until the keychain is open again. Known limit: a
+  build from before this change writes “off” into the settings of everyone, so
+  after going back to it and forward again, or importing an old export, that
+  “off” is read as your choice.
 - **My words.** In Settings → Privacy «Learn the words I
   often type» turns this on or off. Perekey notices the words you
   type and keep, such as names, terms and slang, on at least three different

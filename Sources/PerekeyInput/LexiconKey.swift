@@ -17,6 +17,13 @@ public protocol LexiconKeyStore: Sendable {
     func create() throws -> PersonalKey
     /// Removes the key; no key is not an error.
     func delete() throws
+    /// The calls may wait on the system (the Keychain does): the store makes
+    /// them off the main thread. A store in memory answers at once.
+    var callsMayBlock: Bool { get }
+}
+
+extension LexiconKeyStore {
+    public var callsMayBlock: Bool { false }
 }
 
 public enum LexiconKeyFailure: Error, Hashable, Sendable {
@@ -62,16 +69,35 @@ extension PersonalKey {
     }
 }
 
+/// The three Keychain calls the store makes, as closures: a test puts its own
+/// in their place and answers any status, which the real Keychain cannot be
+/// made to do without a window or a locked keychain.
+struct KeychainCalls: Sendable {
+    var copyMatching: @Sendable (CFDictionary, UnsafeMutablePointer<CFTypeRef?>?) -> OSStatus
+    var add: @Sendable (CFDictionary) -> OSStatus
+    var delete: @Sendable (CFDictionary) -> OSStatus
+
+    static let system = KeychainCalls(
+        copyMatching: { SecItemCopyMatching($0, $1) },
+        add: { SecItemAdd($0, nil) },
+        delete: { SecItemDelete($0) })
+}
+
 /// The key in the login keychain: one generic password, service
 /// `app.perekey.Perekey.lexicon`, account `key-v1`, readable after the first
 /// unlock, on this device only and never synchronized. Perekey made the item,
-/// so reading it asks nothing of the user.
+/// so reading it asks nothing of the user. If it asks anyway (a locked
+/// keychain, an item made by a build of another signature), every query says
+/// `kSecUseAuthenticationUIFail`: the call fails with a status, no window opens,
+/// and the lexicon is unavailable («keychain») until the next retry.
 public struct KeychainLexiconKeyStore: LexiconKeyStore {
     public static let service = "app.perekey.Perekey.lexicon"
     public static let account = "key-v1"
 
     public let service: String
     private let fill: LexiconKeyGenerator.Fill
+    let calls: KeychainCalls
+    public var callsMayBlock: Bool { true }
     /// A keychain file to use instead of the login keychain: for tests.
     /// `nonisolated(unsafe)`, as in `VoiceKeychain`: a `SecKeychain` is a
     /// Core Foundation object with no Sendable annotation. It is set once in
@@ -83,12 +109,22 @@ public struct KeychainLexiconKeyStore: LexiconKeyStore {
         self.service = service
         fill = LexiconKeyGenerator.secure
         keychain = nil
+        calls = .system
     }
 
     init(service: String, keychain: SecKeychain, fill: @escaping LexiconKeyGenerator.Fill = LexiconKeyGenerator.secure) {
         self.service = service
         self.keychain = keychain
         self.fill = fill
+        calls = .system
+    }
+
+    /// For tests: the calls are the test's own.
+    init(service: String, calls: KeychainCalls, fill: @escaping LexiconKeyGenerator.Fill = LexiconKeyGenerator.secure) {
+        self.service = service
+        self.calls = calls
+        self.fill = fill
+        keychain = nil
     }
 
     public func load() throws -> PersonalKey? {
@@ -96,7 +132,7 @@ public struct KeychainLexiconKeyStore: LexiconKeyStore {
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var value: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &value)
+        let status = calls.copyMatching(query as CFDictionary, &value)
         if status == errSecItemNotFound { return nil }
         guard status == errSecSuccess else { throw LexiconKeyFailure.status(status) }
         return (value as? Data).flatMap { PersonalKey(bytes: $0) }
@@ -107,7 +143,7 @@ public struct KeychainLexiconKeyStore: LexiconKeyStore {
         try delete()
         var item = Self.attributes(of: base, data: Data(key.bytes))
         if let keychain { item[kSecUseKeychain as String] = keychain }
-        let status = SecItemAdd(item as CFDictionary, nil)
+        let status = calls.add(item as CFDictionary)
         guard status == errSecSuccess else { throw LexiconKeyFailure.status(status) }
         return key
     }
@@ -125,7 +161,7 @@ public struct KeychainLexiconKeyStore: LexiconKeyStore {
     }
 
     public func delete() throws {
-        let status = SecItemDelete(base as CFDictionary)
+        let status = calls.delete(base as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else { throw LexiconKeyFailure.status(status) }
     }
 
@@ -133,7 +169,8 @@ public struct KeychainLexiconKeyStore: LexiconKeyStore {
         var query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
                                     kSecAttrService as String: service,
                                     kSecAttrAccount as String: Self.account,
-                                    kSecAttrSynchronizable as String: false]
+                                    kSecAttrSynchronizable as String: false,
+                                    kSecUseAuthenticationUI as String: kSecUseAuthenticationUIFail]
         if let keychain { query[kSecMatchSearchList as String] = [keychain] }
         return query
     }
@@ -153,10 +190,13 @@ public final class MemoryLexiconKeyStore: LexiconKeyStore, Sendable {
 
     private let state: OSAllocatedUnfairLock<State>
     private let fill: LexiconKeyGenerator.Fill
+    /// True makes the store call it off the main thread, as it does the Keychain (tests).
+    public let callsMayBlock: Bool
 
-    public init(key: PersonalKey? = nil, failure: (any Error)? = nil,
+    public init(key: PersonalKey? = nil, failure: (any Error)? = nil, callsMayBlock: Bool = false,
                 fill: @escaping LexiconKeyGenerator.Fill = LexiconKeyGenerator.secure)
     {
+        self.callsMayBlock = callsMayBlock
         state = OSAllocatedUnfairLock(initialState: State(key: key, failure: failure))
         self.fill = fill
     }

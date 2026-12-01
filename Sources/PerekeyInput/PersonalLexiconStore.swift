@@ -254,6 +254,7 @@ public final class PersonalLexiconStore {
     /// that forbids the lexicon: then nothing is read or kept, nothing is
     /// written, and what an earlier run left on disk and in the Keychain goes.
     public func setEnabled(_ wanted: Bool, allowed: Bool = true) {
+        cancelPendingActivation()
         self.wanted = wanted
         permitted = allowed
         forbidden = !allowed
@@ -330,6 +331,23 @@ public final class PersonalLexiconStore {
         activate()
     }
 
+    /// The key is being fetched off the main thread.
+    @ObservationIgnored private var pendingActivation: Task<Void, Never>?
+    @ObservationIgnored private var activationToken = 0
+
+    /// Waits for the key fetch that is under way, if any (tests).
+    func activationSettled() async {
+        await pendingActivation?.value
+    }
+
+    /// A key that arrives after the switch went off, or after a profile or a
+    /// new switch, is dropped: only the latest request counts.
+    private func cancelPendingActivation() {
+        activationToken += 1
+        pendingActivation?.cancel()
+        pendingActivation = nil
+    }
+
     private func activate() {
         if sessionOnly {
             guard let session = try? LexiconKeyGenerator.make() else {
@@ -341,10 +359,28 @@ public final class PersonalLexiconStore {
             finishActivation()
             return
         }
+        guard keys.callsMayBlock else {
+            adopt(Result { try keys.load() ?? keys.create() })
+            return
+        }
+        // The Keychain may wait (a locked keychain, a slow securityd): not on the main thread.
+        // Until the answer the lexicon is off, as when it was unavailable.
+        guard pendingActivation == nil else { return }
+        let keys = keys
+        let token = activationToken
+        pendingActivation = Task { @MainActor [weak self] in
+            let result = await Task.detached { Result { try keys.load() ?? keys.create() } }.value
+            guard let self, token == activationToken else { return }
+            pendingActivation = nil
+            adopt(result)
+        }
+    }
+
+    private func adopt(_ result: Result<PersonalKey, any Error>) {
         let loaded: PersonalKey
-        do {
-            loaded = try keys.load() ?? keys.create()
-        } catch {
+        switch result {
+        case let .success(key): loaded = key
+        case let .failure(error):
             log.error("The key of the personal lexicon is not available: \(String(describing: error), privacy: .private)")
             return deactivate(unavailable: .keychain)
         }
@@ -372,6 +408,7 @@ public final class PersonalLexiconStore {
     /// Off writes nothing: what was held back goes with the switch. The file
     /// is as the last write left it (the lexicon is not erased by turning it off).
     private func deactivate(unavailable reason: Unavailable?) {
+        cancelPendingActivation()
         dropHeldBackWrite()
         isActive = false
         unavailable = reason

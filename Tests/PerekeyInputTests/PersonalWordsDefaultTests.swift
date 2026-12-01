@@ -14,7 +14,12 @@ struct PersonalWordsDefaultTests {
         let encoded = try JSONEncoder().encode(AppSettings())
         var object = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
         object["personalWords"] = personalWords
+        object["personalWordsMigrated"] = nil
         try JSONSerialization.data(withJSONObject: object).write(to: url)
+    }
+
+    private static func object(_ url: URL) throws -> [String: Any] {
+        try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
     }
 
     @Test func newInstallHasItOnAndWritesNoChoice() throws {
@@ -26,13 +31,13 @@ struct PersonalWordsDefaultTests {
     }
 
     @Test func oldFileWithOffAndNoLexiconIsTheOldDefault() throws {
-        let (file, defaults, directory) = try SettingsFileMigrationTests.fileAndDefaults()
+        let (file, _, directory) = try SettingsFileMigrationTests.fileAndDefaults()
         defer { try? FileManager.default.removeItem(at: directory) }
         try Self.writeOld(personalWords: false, to: file.url)
         let loaded = file.load()
         #expect(loaded.personalWords)
         #expect(loaded.personalWordsChoice == nil)
-        #expect(defaults.bool(forKey: "personalWordsDefaultMigrated"))
+        #expect(try Self.object(file.url)["personalWordsMigrated"] as? Bool == true, "the mark is in the file")
     }
 
     @Test func oldFileWithOffAndALexiconIsAChoice() throws {
@@ -79,5 +84,45 @@ struct PersonalWordsDefaultTests {
         off.personalWords = false
         #expect(try SettingsTransfer.importSettings(from: SettingsTransfer.export(off)).personalWords == false)
         #expect(try SettingsTransfer.importSettings(from: SettingsTransfer.export(AppSettings())).personalWords)
+    }
+
+    /// The mark is in the file: an explicit off stays off with the defaults reset, or with another bundle id's
+    /// defaults (dev, RECORD) on the same folder, though there is no lexicon file.
+    @Test func theMarkInTheFileKeepsAnExplicitOffWhateverTheDefaults() throws {
+        let (file, _, directory) = try SettingsFileMigrationTests.fileAndDefaults()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var off = AppSettings()
+        off.personalWords = false
+        try file.save(off)
+        for suite in ["perekey.tests.other-\(UUID().uuidString)", "perekey.tests.other-\(UUID().uuidString)"] {
+            let defaults = try #require(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let loaded = SettingsFile(url: file.url, defaults: defaults).load()
+            #expect(loaded.personalWordsChoice == false)
+            #expect(!loaded.personalWords)
+        }
+    }
+
+    @Test func aFileWithoutTheMarkMigratesOnce() throws {
+        let (file, _, directory) = try SettingsFileMigrationTests.fileAndDefaults()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try Self.writeOld(personalWords: false, to: file.url)
+        #expect(try Self.object(file.url)["personalWordsMigrated"] == nil)
+        #expect(file.load().personalWordsChoice == nil)
+        #expect(try Self.object(file.url)["personalWordsMigrated"] as? Bool == true)
+        // The defaults are wiped and the choice made off: the second load takes it as it is.
+        var chosen = file.load()
+        chosen.personalWords = false
+        try file.save(chosen)
+        let reset = try #require(UserDefaults(suiteName: "perekey.tests.reset-\(UUID().uuidString)"))
+        #expect(SettingsFile(url: file.url, defaults: reset).load().personalWordsChoice == false)
+    }
+
+    /// An export of a build before the default has `personalWords: false` for everyone: no mark, no
+    /// migration (there is no lexicon to look at), so it is read as the choice «off». A known limit.
+    @Test func anOldExportWithOffIsTheChoiceOff() throws {
+        let old = try SettingsTransfer.importSettings(from: Data(#"{"autoswitch":true,"personalWords":false}"#.utf8))
+        #expect(old.personalWordsChoice == false)
+        #expect(!old.personalWords)
     }
 }

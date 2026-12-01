@@ -39,7 +39,7 @@ import Testing
     }
 
     /// Keys a later version added to `settings.json`; 0.1.1 does not write them back.
-    static let addedSince0_1_1: Set<String> = ["menuBarIcon", "menuBarVisibility", "menu", "personalWords"]
+    static let addedSince0_1_1: Set<String> = ["menuBarIcon", "menuBarVisibility", "menu", "personalWords", "personalWordsMigrated"]
 
     /// Keys of `corrections` that a later version added.
     static let addedToCorrectionsSince0_1_1: Set<String> = ["hyphen", "realWords"]

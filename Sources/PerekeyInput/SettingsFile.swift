@@ -14,8 +14,6 @@ public struct SettingsFile: Sendable {
     /// Outside `settings.json`: an older build rewrites that file without the mark.
     private nonisolated(unsafe) let defaults: UserDefaults
     private static let migratedKey = "learningMigrated"
-    /// The mark that the old `personalWords: false` was read once as «no choice» or as a choice.
-    private static let personalWordsKey = "personalWordsDefaultMigrated"
 
     public static var defaultURL: URL {
         URL.applicationSupportDirectory
@@ -46,10 +44,7 @@ public struct SettingsFile: Sendable {
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
             // Nothing to migrate: the mark is set once the first file is written.
             let settings = AppSettings()
-            if (try? save(settings)) != nil {
-                defaults.set(true, forKey: Self.migratedKey)
-                defaults.set(true, forKey: Self.personalWordsKey)
-            }
+            if (try? save(settings)) != nil { defaults.set(true, forKey: Self.migratedKey) }
             return settings
         } catch {
             setAside()
@@ -60,20 +55,18 @@ public struct SettingsFile: Sendable {
             let migrates = !defaults.bool(forKey: Self.migratedKey)
             decoder.userInfo[WordRules.migratesLearningKey] = migrates
             decoder.userInfo[WordRules.migratedAtKey] = Date().timeIntervalSince1970
-            // Builds before «Мои слова» on by default wrote `personalWords: false` for everyone. With
-            // no lexicon file beside it, that `false` is the old default and no choice; with one,
-            // the user turned the switch on and later off, and that stays.
-            let migratesPersonal = !defaults.bool(forKey: Self.personalWordsKey)
-            decoder.userInfo[AppSettings.personalWordsUntouchedKey] = migratesPersonal
-                && !FileManager.default.fileExists(atPath: lexiconURL.path)
+            // Builds before «Мои слова» on by default wrote `personalWords: false` for everyone. A file
+            // without the mark (`personalWordsMigrated`, in the file, not in the defaults) is such an
+            // old one: with no lexicon file beside it, that `false` is the old default and no choice;
+            // with one, the user turned the switch on and later off, and that stays.
+            struct Mark: Decodable { var personalWordsMigrated: Bool? }
+            let migratesPersonal = (try? decoder.decode(Mark.self, from: data))?.personalWordsMigrated != true
+            decoder.userInfo[AppSettings.personalWordsUntouchedKey] = !FileManager.default.fileExists(atPath: lexiconURL.path)
             let settings = try decoder.decode(AppSettings.self, from: data)
             // The migrated settings live in memory until saved: a quit before the first change would
             // lose them with the mark set. The mark goes on only after the write.
             if migrates || migratesPersonal {
-                if (try? save(settings)) != nil {
-                    defaults.set(true, forKey: Self.migratedKey)
-                    defaults.set(true, forKey: Self.personalWordsKey)
-                }
+                if (try? save(settings)) != nil { defaults.set(true, forKey: Self.migratedKey) }
             }
             return settings
         } catch {

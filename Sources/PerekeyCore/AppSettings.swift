@@ -95,9 +95,14 @@ public struct AppSettings: Hashable, Sendable {
     /// The value while the user has chosen nothing.
     public static let personalWordsDefault = true
 
-    /// Set by `SettingsFile` on the first load of a build that knows `personalWordsChoice`
-    /// when the old file has «Мои слова» off and no lexicon was ever kept: that `false` is
-    /// the old default, no choice. Without it a `false` in the file is a choice.
+    /// The mark that the old `personalWords: false` was read once, as «no choice» or as a choice. It
+    /// lives in the file itself: a reset of the defaults or a build with another bundle id on the same
+    /// folder (dev, RECORD) neither migrates again nor wipes a «off» the user chose. A file without it
+    /// is an old one; every save writes it. (A build before this one drops the key when it saves; see CHANGELOG.)
+    public var personalWordsMigrated = true
+
+    /// Set by `SettingsFile` when it loads a file without the mark and no lexicon was ever kept
+    /// beside it: that `false` is the old default, no choice. Without it a `false` in the file is a choice.
     public static let personalWordsUntouchedKey = CodingUserInfoKey(rawValue: "perekey.personalWordsUntouched")!
     /// How the menu bar item looks (Settings → General, «Menu bar»).
     public var menuBarIcon: MenuBarIconStyle = .capsule
@@ -181,7 +186,7 @@ public struct AppSettings: Hashable, Sendable {
 extension AppSettings: Codable {
     private enum CodingKeys: String, CodingKey {
         case hotkeys, capsLock, autoswitch, onboardingDone, apps, words, sites, layoutSound, correctionSound
-        case checkForUpdates, typoCorrection, corrections, caretHint, statistics, personalWordsChoice = "personalWords", menuBarIcon, menuBarVisibility
+        case checkForUpdates, typoCorrection, corrections, caretHint, statistics, personalWordsChoice = "personalWords", personalWordsMigrated, menuBarIcon, menuBarVisibility
         case menu
     }
 
@@ -205,9 +210,11 @@ extension AppSettings: Codable {
         caretHint = (try? container.decodeIfPresent(CaretHintMode.self, forKey: .caretHint)) ?? defaults.caretHint
         statistics = (try? container.decodeIfPresent(Bool.self, forKey: .statistics)) ?? defaults.statistics
         personalWordsChoice = try? container.decodeIfPresent(Bool.self, forKey: .personalWordsChoice)
-        if personalWordsChoice == false, decoder.userInfo[Self.personalWordsUntouchedKey] as? Bool == true {
+        let marked = (try? container.decodeIfPresent(Bool.self, forKey: .personalWordsMigrated)) == true
+        if !marked, personalWordsChoice == false, decoder.userInfo[Self.personalWordsUntouchedKey] as? Bool == true {
             personalWordsChoice = nil
         }
+        personalWordsMigrated = true
         menuBarIcon = (try? container.decodeIfPresent(MenuBarIconStyle.self, forKey: .menuBarIcon)) ?? defaults.menuBarIcon
         menuBarVisibility = (try? container.decodeIfPresent(MenuBarVisibility.self, forKey: .menuBarVisibility))
             ?? defaults.menuBarVisibility

@@ -125,7 +125,7 @@ struct PrivacyPane: View {
     private func personalSection(_ personal: PersonalLexiconStore) -> some View {
         PKGroup(header: Text("My words"), anchor: "privacy.my-words") {
             PKRow(Text("Learn the words I often type"),
-                  detail: Text("Perekey remembers words you type again and again, like names and terms, so it stops switching and fixing them. A word counts after you type it 5 times on 3 different days. Only a keyed fingerprint of each word is kept on this Mac, never the word; the key is in your keychain. This is on until you turn it off. “Erase my words” deletes what was kept."),
+                  detail: Text("Perekey remembers words you type again and again, like names and terms, so it stops switching and fixing them. Of the words you type it keeps a keyed fingerprint and a count, up to 20,000 words waiting for 60 days each, never the word itself; the key is in your keychain. A word counts after you type it 5 times on 3 different days. This is on until you turn it off. “Erase my words” deletes what was kept."),
                   anchor: "privacy.learn-words") {
                 Toggle(isOn: Binding(get: { store.settings.personalWords && !personal.forbidden }, set: { on in
                     store.update { $0.personalWords = on }

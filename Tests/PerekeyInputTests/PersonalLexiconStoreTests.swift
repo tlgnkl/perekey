@@ -837,3 +837,55 @@ struct PersonalLexiconStoreTests {
 private enum JSONFingerprint {
     static func hex(_ value: UInt64) -> String { PersonalLexiconFile.hex(value) }
 }
+
+/// The key is fetched off the main thread when the store says its calls may block.
+@MainActor
+struct PersonalLexiconActivationTests {
+    @Test func theKeyArrivesAfterTheCallAndTheLexiconGoesOn() async {
+        let keys = MemoryLexiconKeyStore(callsMayBlock: true)
+        let store = PersonalLexiconStore(file: nil, keys: keys, today: { 20_000 })
+        store.setEnabled(true)
+        #expect(!store.isActive, "the main thread did not wait for the key")
+        await store.activationSettled()
+        #expect(store.isActive)
+        #expect(keys.created == 1)
+    }
+
+    @Test(arguments: [-25308, -25293] as [Int32])
+    func aRefusedKeyMakesTheLexiconUnavailableAndTheRetryTriesAgain(status: Int32) async {
+        let keys = MemoryLexiconKeyStore(failure: LexiconKeyFailure.status(status), callsMayBlock: true)
+        let store = PersonalLexiconStore(file: nil, keys: keys, today: { 20_000 })
+        store.setEnabled(true)
+        await store.activationSettled()
+        #expect(!store.isActive)
+        #expect(store.unavailable == .keychain)
+        keys.setFailure(nil)
+        store.retryActivation()
+        await store.activationSettled()
+        #expect(store.isActive)
+        #expect(store.unavailable == nil)
+    }
+
+    @Test func aKeyThatArrivesAfterTheSwitchWentOffIsDropped() async {
+        let keys = MemoryLexiconKeyStore(callsMayBlock: true)
+        let store = PersonalLexiconStore(file: nil, keys: keys, today: { 20_000 })
+        store.setEnabled(true)
+        store.setEnabled(false)
+        await store.activationSettled()
+        #expect(!store.isActive)
+    }
+
+    /// The profile is stronger than the default «on»: no choice made, settings say on, the profile says no.
+    @Test func theProfileBeatsTheDefaultOn() {
+        let settings = AppSettings()
+        #expect(settings.personalWords && settings.personalWordsChoice == nil)
+        let profile = ManagedSettings { $0 == ManagedSettings.Key.personalWordsDisabled ? true : nil }
+        let keys = MemoryLexiconKeyStore()
+        let store = PersonalLexiconStore(file: nil, keys: keys, today: { 20_000 }, allowed: !profile.personalWordsDisabled)
+        store.apply(settings.personalWords)
+        #expect(!store.isActive)
+        #expect(store.unavailable == .managed)
+        #expect(store.forbidden)
+        #expect(keys.loaded == 0 && keys.created == 0)
+    }
+}

@@ -84,3 +84,52 @@ private let ru = Fixture.russian.id
         #expect(desk.text == "[jhjij/vbh ")
     }
 }
+
+/// The mark after a switched word is what the other layout types on that
+/// key: "ghbdtn/" is "привет/" where the key types "/" (Russian) and
+/// "привет." where it types "." (Russian – PC). Not a gap: the key of "/"
+/// is no key of a sentence mark in both, and the rule is the same for every
+/// key of the group `/ ? , . ; ' [ ] \` ` and their Shift forms.
+@Suite struct MarkAfterSwitchTests {
+    /// Sentence marks, `, . ; :` and `!`, stay what they were typed.
+    @Test(arguments: [Fixture.russian, Fixture.russianPC])
+    func aSentenceMarkStays(layout: LayoutMap) {
+        for (typed, expected) in [("ghbdtn, ", "привет, "), ("ghbdtn. ", "привет. "), ("ghbdtn; ", "привет; "),
+                                  ("ghbdtn: ", "привет: "), ("ghbdtn! ", "привет! ")] {
+            var desk = Desk(layouts: [Fixture.abc, layout])
+            desk.type(typed)
+            #expect(desk.text == expected)
+        }
+    }
+
+    /// Every other key of the group types what the layout has on it.
+    @Test(arguments: [
+        (Fixture.russian, "ghbdtn/ ", "привет/ "), (Fixture.russianPC, "ghbdtn/ ", "привет. "),
+        (Fixture.russian, "ghbdtn? ", "привет? "), (Fixture.russianPC, "ghbdtn? ", "привет, "),
+        (Fixture.russian, "ghbdtn' ", "приветэ "), (Fixture.russianPC, "ghbdtn' ", "приветэ "),
+        (Fixture.russian, "ghbdtn[ ", "приветх "), (Fixture.russianPC, "ghbdtn] ", "приветъ "),
+        (Fixture.russian, "ghbdtn` ", "привет] "), (Fixture.russianPC, "ghbdtn` ", "приветё "),
+        (Fixture.russian, "ghbdtn\\ ", "приветё "), (Fixture.russianPC, "ghbdtn| ", "привет/ "),
+    ])
+    func theKeyTypesWhatTheLayoutHasOnIt(layout: LayoutMap, typed: String, expected: String) {
+        var desk = Desk(layouts: [Fixture.abc, layout])
+        desk.type(typed)
+        #expect(desk.text == expected)
+    }
+
+    /// A path stays a path where the "/" would become ".".
+    @Test(arguments: [Fixture.russian, Fixture.russianPC])
+    func aPathStaysAPath(layout: LayoutMap) {
+        var desk = Desk(layouts: [Fixture.abc, layout])
+        desk.type("usr/local ")
+        #expect(desk.text == "usr/local ")
+    }
+
+    /// The part rule does not cut where the key does not come back as "/";
+    /// the token is judged whole, and its keys read as the layout types them.
+    @Test func aSlashInsideReadsAsTheLayoutTypesIt() {
+        var desk = Desk(layouts: [Fixture.abc, Fixture.russianPC])
+        desk.type("ghbdtn/vbh ")
+        #expect(desk.text == "привет.мир ")
+    }
+}

@@ -169,6 +169,25 @@ final class PipelineHarness {
         #expect(try harness.sessions().first?.firstMismatch() == nil)
     }
 
+    /// A window that opens on a password field names a field of no kind yet
+    /// (AX has no subrole for it): the badge says "recording" until Secure
+    /// Input, which the main thread reports (`InputEngine.secureInputObserved`),
+    /// turns it to "waiting". No key is needed.
+    @Test func secureInputAloneTurnsTheBadgeOff() {
+        let harness = PipelineHarness()
+        let pipeline = harness.make()
+        var desk = Desk(focus: nil)
+        harness.attach(pipeline, to: &desk)
+        desk.send(.focusChanged(Desk.textEdit))
+        #expect(harness.statuses.last == .recording)
+        desk.send(.secureInputChanged(true))
+        #expect(harness.statuses.last == .waiting)
+        desk.type("ghbdtn ")
+        #expect(harness.statuses.last == .waiting)
+        desk.send(.secureInputChanged(false))
+        #expect(harness.statuses.last == .recording)
+    }
+
     /// At quit nothing queued would still run: the call returns with the
     /// rest written and the file closed.
     @Test func finishWritesTheRestBeforeItReturns() throws {

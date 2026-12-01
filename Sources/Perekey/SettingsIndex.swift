@@ -99,6 +99,12 @@ enum SettingsIndex {
 
             item(.shortcuts, "Shortcuts", "title"),
             item(.shortcuts, "Preset", "shortcuts.preset"),
+            item(.shortcuts, "Shift", "shortcuts.preset-shift"),
+            item(.shortcuts, "Option + Shift", "shortcuts.preset-option-shift"),
+            item(.shortcuts, "Control + Shift", "shortcuts.preset-control-shift"),
+            item(.shortcuts, "Command + Shift", "shortcuts.preset-command-shift"),
+            item(.shortcuts, "Double Shift", "shortcuts.preset-double-shift"),
+            item(.shortcuts, "Two keys", "shortcuts.preset-two-keys"),
             item(.shortcuts, "Switch layout", "shortcuts.switch-layout"),
             item(.shortcuts, "Retype last word or selection", "shortcuts.retype"),
             item(.shortcuts, "Turn automatic switching on or off", "shortcuts.autoswitch"),

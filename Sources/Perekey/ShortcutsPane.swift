@@ -55,13 +55,26 @@ struct ShortcutsPane: View {
                 let system = SystemShortcuts.current()
                 ForEach(HotkeyPreset.offered(system: system, selected: store.settings.preset), id: \.self) { preset in
                     PresetChip(title: preset.title, note: preset.note(system: system),
-                               isSelected: store.settings.preset == preset) {
+                               isSelected: store.settings.preset == preset, anchor: anchor(of: preset)) {
                         recording.stop()
                         store.update { $0.apply(preset) }
                     }
                 }
             }
             .padding(PK.Space.md)
+        }
+    }
+
+    /// The entry in the Settings search. "As now in macOS" is not in it: the chip comes and goes with the system shortcut.
+    private func anchor(of preset: HotkeyPreset) -> String? {
+        switch preset {
+        case .standard: "shortcuts.preset-shift" // search: title in TriggerText.swift
+        case .windowsAltShift: "shortcuts.preset-option-shift" // search: title in TriggerText.swift
+        case .windowsControlShift: "shortcuts.preset-control-shift" // search: title in TriggerText.swift
+        case .commandShift: "shortcuts.preset-command-shift" // search: title in TriggerText.swift
+        case .doubleShift: "shortcuts.preset-double-shift" // search: title in TriggerText.swift
+        case .separateKeys: "shortcuts.preset-two-keys" // search: title in TriggerText.swift
+        case .system: nil
         }
     }
 
@@ -181,6 +194,8 @@ struct PresetChip: View {
     let title: String
     let note: String
     let isSelected: Bool
+    /// Its entry in the Settings search; `nil` where the chip is not in Settings.
+    var anchor: String?
     let action: () -> Void
 
     var body: some View {
@@ -207,6 +222,7 @@ struct PresetChip: View {
         .buttonStyle(PressScaleStyle())
         .pkAnimation(PK.Motion.spring, value: isSelected)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .pkAnchor(anchor)
     }
 }
 

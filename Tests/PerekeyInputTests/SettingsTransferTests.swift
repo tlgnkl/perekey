@@ -20,7 +20,8 @@ struct SettingsTransferTests {
     }
 
     @Test func theExportCarriesTheSwitchOfMyWordsAndNeverTheWords() throws {
-        #expect(!AppSettings().personalWords, "off by default (plan, R3)")
+        #expect(AppSettings().personalWords, "on by default (decision R3 of 2026-12-01)")
+        #expect(AppSettings().personalWordsChoice == nil)
         var settings = AppSettings()
         settings.personalWords = true
         let data = try SettingsTransfer.export(settings)
@@ -33,9 +34,9 @@ struct SettingsTransferTests {
         for word in ["fingerprint", "entries", "keyCheck", "lexicon"] { #expect(!text.contains(word)) }
     }
 
-    @Test func aFileWithoutTheSwitchLoadsWithItOff() throws {
+    @Test func aFileWithoutTheSwitchLoadsWithTheDefault() throws {
         let old = try SettingsTransfer.importSettings(from: Data(#"{"autoswitch":false}"#.utf8))
-        #expect(!old.personalWords)
+        #expect(old.personalWords)
     }
 
     @Test func rejectsForeignJSON() {

@@ -13,8 +13,14 @@ differently, what was fixed.
 
 ### Added
 
-- **My words.** In Settings → Privacy you can turn on «Learn the words I
-  often type» (it is off until you do). Perekey then notices the words you
+- **«Learn the words I often type» is on by default.** On a new install, and
+  for anyone who never touched the switch, Perekey now learns your words from
+  the start: after you type a word 5 times on 3 different days it stops
+  switching and fixing it. If you turned the switch on before and off again,
+  or turned it off yourself, it stays off. You can turn it off any time in
+  Settings → Privacy, and «Erase my words» deletes what was kept.
+- **My words.** In Settings → Privacy «Learn the words I
+  often type» turns this on or off. Perekey notices the words you
   type and keep, such as names, terms and slang, on at least three different
   days, and stops switching and fixing them; it also switches to such a word
   from the other layout. It keeps only a keyed fingerprint of each word, never

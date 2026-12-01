@@ -118,7 +118,7 @@ import Testing
         let resaved = try Self.encode(legacy)
         #expect(try Self.object(resaved, as0_1_1: true) == Self.object(saved, as0_1_1: true))
         var expected = settings
-        expected.personalWords = false
+        expected.personalWordsChoice = nil
         #expect(try JSONDecoder().decode(AppSettings.self, from: resaved) == expected)
     }
 
@@ -177,7 +177,11 @@ import Testing
     }
 
     @Test func dictationWritesNothingNewToSettings() throws {
-        let saved = try Self.object(Self.encode(Self.filled))
+        // «Мои слова» is written only once the user chose: a default is no key.
+        var chosen = Self.filled
+        chosen.personalWords = false
+        let saved = try Self.object(Self.encode(chosen))
+        #expect(try Self.object(Self.encode(Self.filled)).allKeys.contains { $0 as? String == "personalWords" } == false)
         let keys = Set(saved.allKeys.compactMap { $0 as? String })
         #expect(keys.subtracting(Self.addedSince0_1_1) == LegacyAppSettings_0_1_1.keys)
         #expect(keys.isSuperset(of: Self.addedSince0_1_1))

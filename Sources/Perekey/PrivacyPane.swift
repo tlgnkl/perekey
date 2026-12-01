@@ -119,13 +119,13 @@ struct PrivacyPane: View {
         }
     }
 
-    /// «My words»: off until the user turns it on. The words themselves are
+    /// «My words»: on until the user turns it off (decision Р3 of 2026-12-01). The words themselves are
     /// not shown, because the file has no text; what the user sees is how many
     /// there are, and why a switch happened (the hint and «Why?» of the menu).
     private func personalSection(_ personal: PersonalLexiconStore) -> some View {
         PKGroup(header: Text("My words"), anchor: "privacy.my-words") {
             PKRow(Text("Learn the words I often type"),
-                  detail: Text("Perekey remembers words you type again and again, like names and terms, so it stops switching and fixing them. It keeps a keyed fingerprint of each word, not the word. The key is in your keychain, and the words cannot be read from the file."),
+                  detail: Text("Perekey remembers words you type again and again, like names and terms, so it stops switching and fixing them. A word counts after you type it 5 times on 3 different days. Only a keyed fingerprint of each word is kept on this Mac, never the word; the key is in your keychain. This is on until you turn it off. “Erase my words” deletes what was kept."),
                   anchor: "privacy.learn-words") {
                 Toggle(isOn: Binding(get: { store.settings.personalWords && !personal.forbidden }, set: { on in
                     store.update { $0.personalWords = on }

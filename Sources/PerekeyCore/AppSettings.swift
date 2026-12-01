@@ -78,12 +78,27 @@ public struct AppSettings: Hashable, Sendable {
     public var caretHint: CaretHintMode
     /// Opt-in counters of corrections per day (`UsageStats`). Off by default.
     public var statistics = false
+    /// What the user chose for «Мои слова»: nil while they never touched the
+    /// switch (the default holds), a value once they did. The file keeps a
+    /// choice only: a default that changes later reaches those who never chose.
+    public var personalWordsChoice: Bool?
     /// «Мои слова»: Perekey keeps keyed fingerprints of the words the user
     /// often types, so it does not switch or fix them (docs/classifier.md,
-    /// «Личный словарь»). Off by default, until the measure on live typing
-    /// says otherwise. The words themselves are not a setting: the export
-    /// carries this switch and not the lexicon.
-    public var personalWords = false
+    /// «Личный словарь»). On by default (decision Р3 of 2026-12-01, after the
+    /// measure of stage 2); a choice of the user is kept. The words themselves
+    /// are not a setting: the export carries this switch and not the lexicon.
+    public var personalWords: Bool {
+        get { personalWordsChoice ?? Self.personalWordsDefault }
+        set { personalWordsChoice = newValue }
+    }
+
+    /// The value while the user has chosen nothing.
+    public static let personalWordsDefault = true
+
+    /// Set by `SettingsFile` on the first load of a build that knows `personalWordsChoice`
+    /// when the old file has «Мои слова» off and no lexicon was ever kept: that `false` is
+    /// the old default, no choice. Without it a `false` in the file is a choice.
+    public static let personalWordsUntouchedKey = CodingUserInfoKey(rawValue: "perekey.personalWordsUntouched")!
     /// How the menu bar item looks (Settings → General, «Menu bar»).
     public var menuBarIcon: MenuBarIconStyle = .capsule
     /// When the menu bar item is on screen.
@@ -166,7 +181,7 @@ public struct AppSettings: Hashable, Sendable {
 extension AppSettings: Codable {
     private enum CodingKeys: String, CodingKey {
         case hotkeys, capsLock, autoswitch, onboardingDone, apps, words, sites, layoutSound, correctionSound
-        case checkForUpdates, typoCorrection, corrections, caretHint, statistics, personalWords, menuBarIcon, menuBarVisibility
+        case checkForUpdates, typoCorrection, corrections, caretHint, statistics, personalWordsChoice = "personalWords", menuBarIcon, menuBarVisibility
         case menu
     }
 
@@ -189,7 +204,10 @@ extension AppSettings: Codable {
         typoCorrection = (try? container.decodeIfPresent(Bool.self, forKey: .typoCorrection)) ?? defaults.typoCorrection
         caretHint = (try? container.decodeIfPresent(CaretHintMode.self, forKey: .caretHint)) ?? defaults.caretHint
         statistics = (try? container.decodeIfPresent(Bool.self, forKey: .statistics)) ?? defaults.statistics
-        personalWords = (try? container.decodeIfPresent(Bool.self, forKey: .personalWords)) ?? defaults.personalWords
+        personalWordsChoice = try? container.decodeIfPresent(Bool.self, forKey: .personalWordsChoice)
+        if personalWordsChoice == false, decoder.userInfo[Self.personalWordsUntouchedKey] as? Bool == true {
+            personalWordsChoice = nil
+        }
         menuBarIcon = (try? container.decodeIfPresent(MenuBarIconStyle.self, forKey: .menuBarIcon)) ?? defaults.menuBarIcon
         menuBarVisibility = (try? container.decodeIfPresent(MenuBarVisibility.self, forKey: .menuBarVisibility))
             ?? defaults.menuBarVisibility

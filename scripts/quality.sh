@@ -5,7 +5,7 @@
 # machine, compares the run with one of a base commit and checks the bars of
 # eval/gates.json (docs/eval.md).
 #
-# Usage: scripts/quality.sh [--full] [--self-check] [--report html] [--model <dir>]
+# Usage: scripts/quality.sh [--full] [--self-check] [--report html] [--model <dir>] [--pack <url|file> --pack-sha256 <hash>]
 #
 #   --full        the `full` level of the suites (hundreds of thousands of tokens
 #                 per scenario, all suites whose source is in the cache) instead
@@ -15,7 +15,14 @@
 #   --report html also write the report of the run as HTML to .build/quality/report.html
 #   --model       a directory of language models (default: builds them with
 #                 scripts/build-model.sh)
+#   --pack        play the published pack of cases (a .tar.zst: an https:// address or a file) instead of
+#                 building the cases from their sources; `ci` level only. With --pack-sha256 (required: the
+#                 file is not read unless its SHA-256 matches). The file is kept in .build/pack-cache and
+#                 checked again each time (scripts/fetch-pack.sh). The suites of the pack are played as
+#                 they are; the suites that stay out of it (class.code) are not played. The self-check
+#                 does not build the cases again (their sources are not at hand)
 #   --check-base  only resolve QUALITY_BASE, say what it is and stop (the tests use it)
+#   --check-pack  only fetch and check the pack of --pack, print the folder of its cases and stop
 #
 # Environment:
 #   QUALITY_BASE         a git ref to compare with, as BENCH_BASE of scripts/bench.sh.
@@ -26,6 +33,7 @@
 #                        a push (the `before` of a first push is all zeros)
 #   QUALITY_HEAD_OPTIONS classifier options as JSON, for the head only (`perekey-eval play --options`):
 #                        what a rule that is off by default would do on. The base plays with its defaults
+#   QUALITY_PACK_URL     --pack, QUALITY_PACK_SHA256 --pack-sha256, as an environment (CI)
 #   PEREKEY_DATA_CACHE   the data cache (default: .build/data-cache)
 #
 # Needs the held-out sources: scripts/fetch-data.sh lexicon wikifreq pairs heldout.
@@ -61,20 +69,30 @@ CACHE="${PEREKEY_DATA_CACHE:-$PWD/.build/data-cache}"
 TIER=ci
 SELF_CHECK=0
 CHECK_BASE=0
-REPORT=""
+CHECK_PACK=0
+PACK="${QUALITY_PACK_URL:-}"
+PACK_SHA="${QUALITY_PACK_SHA256:-}"
+REPORT=""""
 MODEL=""
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --full) TIER=full ;;
         --self-check) SELF_CHECK=1 ;;
         --check-base) CHECK_BASE=1 ;;
+        --check-pack) CHECK_PACK=1 ;;
+        --pack)
+            [[ $# -ge 2 ]] || { echo "quality: --pack needs an address or a file" >&2; exit 2; }
+            PACK="$2"; shift ;;
+        --pack-sha256)
+            [[ $# -ge 2 ]] || { echo "quality: --pack-sha256 needs a hash" >&2; exit 2; }
+            PACK_SHA="$2"; shift ;;
         --report)
             [[ $# -ge 2 && "$2" == html ]] || { echo "quality: --report html" >&2; exit 2; }
             REPORT=html; shift ;;
         --model)
             [[ $# -ge 2 ]] || { echo "quality: --model needs a directory" >&2; exit 2; }
             MODEL="$(cd "$2" && pwd)"; shift ;;
-        -h|--help) sed -n '3,34p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '3,43p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "quality: unknown argument $1" >&2; exit 2 ;;
     esac
     shift
@@ -101,6 +119,16 @@ if [[ "$CHECK_BASE" == 1 ]]; then
     exit 0
 fi
 
+# A published pack replaces the build of the cases. The hash is checked before a byte of it is read.
+packed=""
+if [[ -n "$PACK" || -n "$PACK_SHA" || "$CHECK_PACK" == 1 ]]; then
+    [[ -n "$PACK" && -n "$PACK_SHA" ]] || { echo "quality: a pack needs its address (--pack) and its SHA-256 (--pack-sha256)" >&2; exit 2; }
+    [[ "$TIER" == ci ]] || { echo "quality: the pack is the ci level; --full builds from the sources" >&2; exit 2; }
+    packed="$("$ROOT/scripts/fetch-pack.sh" "$PACK" "$PACK_SHA" "$ROOT/.build/pack-cache")" || exit 2
+    echo "quality: the cases come from the pack $PACK_SHA ($packed)"
+    if [[ "$CHECK_PACK" == 1 ]]; then echo "pack: $packed"; exit 0; fi
+fi
+
 join() { local IFS=,; echo "$*"; }
 
 OUT="$ROOT/.build/quality"
@@ -122,7 +150,13 @@ timings="$OUT/timings.tsv"
 : >"$timings"
 lap() { printf '%s\t%s\n' "$1" "$((SECONDS - $2))" >>"$timings"; }
 
-[[ -f "$CACHE/tatoeba/rus_sentences.tsv.bz2" ]] || {
+# Without a data cache a pack still plays (no lexicon labels `disputed`, `silent`); the model needs --model then.
+CACHE_ARGS=(--cache "$CACHE")
+if [[ -n "$packed" && ! -f "$CACHE/tatoeba/rus_sentences.tsv.bz2" ]]; then
+    CACHE_ARGS=()
+    [[ -n "$MODEL" ]] || { echo "quality: without a data cache the model cannot be built; give --model" >&2; exit 2; }
+fi
+[[ -n "$packed" ]] || [[ -f "$CACHE/tatoeba/rus_sentences.tsv.bz2" ]] || {
     echo "quality: no held-out sources in $CACHE; run scripts/fetch-data.sh lexicon wikifreq pairs heldout" >&2
     exit 2
 }
@@ -237,6 +271,12 @@ if [[ -n "$base_ref" ]]; then
     fi
 fi
 
+if [[ -n "$packed" ]]; then
+    # The cases of the pack, as they are. Played from the cache folder: nothing writes there.
+    CASES="$packed"
+    stage "the cases of the pack ($(ls "$CASES"/*.jsonl | wc -l | tr -d ' ') suites)"
+    : >"$OUT/build.txt"
+else
 stage "build the cases ($TIER)"
 mkdir -p "$CASES" "$OUT/parts/$TIER"
 rm -f "$CASES"/*.jsonl "$CASES/build.json"
@@ -300,6 +340,7 @@ if [[ "${GITHUB_ACTIONS:-}" == true && "$TIER" == ci ]]; then
     done
 fi
 ls "$CASES"/*.jsonl >/dev/null 2>&1 || { echo "quality: no suite was built: no source in $CACHE" >&2; exit 2; }
+fi
 
 failed=0
 
@@ -308,12 +349,13 @@ failed=0
 # the base play side by side. On `--full` (a gigabyte and more) they play one after another: side by side
 # they took more memory than the machine has and sent it to swap.
 if [[ "$TIER" == ci ]]; then stage "self-check, the head and the base, side by side"; else stage "self-check, the head and the base, one after another"; fi
-selfargs=(selfcheck --cases eval/cases "$CASES" --split dev --model "$MODEL" --cache "$CACHE"
-          --suites eval/suites --tier "$TIER" --built "$CASES" --skip-missing)
+selfargs=(selfcheck --cases eval/cases "$CASES" --split dev --model "$MODEL" ${CACHE_ARGS[@]+"${CACHE_ARGS[@]}"})
+# Without --suites the self-check does not build the cases again (check 5); the pack has no sources to build from.
+if [[ -z "$packed" ]]; then selfargs+=(--suites eval/suites --tier "$TIER" --built "$CASES" --skip-missing); fi
 # The self-check plays SELF_SUITES on both levels. Building twice stays on every suite on `--full`
 # (one suite at a time, the cases of the others are not read), and on REBUILD_SUITES on `ci`.
 selfargs+=(--only "$(join "${SELF_SUITES[@]}")")
-if [[ "$TIER" == ci ]]; then selfargs+=(--rebuild "$(join "${REBUILD_SUITES[@]}")"); fi
+if [[ "$TIER" == ci && -z "$packed" ]]; then selfargs+=(--rebuild "$(join "${REBUILD_SUITES[@]}")"); fi
 if [[ "$SELF_CHECK" == 1 ]]; then selfargs+=(--mutants); fi
 (
     t=$SECONDS
@@ -332,7 +374,7 @@ fi
     t=$SECONDS
     head_options=()
     [[ -z "${QUALITY_HEAD_OPTIONS:-}" ]] || head_options=(--options "$QUALITY_HEAD_OPTIONS")
-    "$bin" play --cases eval/cases "$CASES" --model "$MODEL" --cache "$CACHE" ${head_options[@]+"${head_options[@]}"} \
+    "$bin" play --cases eval/cases "$CASES" --model "$MODEL" ${CACHE_ARGS[@]+"${CACHE_ARGS[@]}"} ${head_options[@]+"${head_options[@]}"} \
         --out "$OUT/run-head" >"$OUT/play-head.txt"
     lap "head: play" "$t"
 ) &
@@ -349,7 +391,7 @@ if [[ -n "$base_pid" ]]; then
     base_model="$(cat "$tmp/base-model-path")"
     t=$SECONDS
     (cd "$base_tree" && "$base_bin" play --cases "$ROOT/eval/cases" "$CASES" \
-        --model "$base_model" --cache "$CACHE" --data "$ROOT/data" --noise "$ROOT/eval/noise" \
+        --model "$base_model" ${CACHE_ARGS[@]+"${CACHE_ARGS[@]}"} --data "$ROOT/data" --noise "$ROOT/eval/noise" \
         --layouts "$ROOT/eval/layouts" --lexicon "$OUT" --out "$OUT/run-base" >"$OUT/play-base.txt")
     lap "base: play" "$t"
     base_run="$OUT/run-base"

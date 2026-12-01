@@ -19,6 +19,7 @@ of every source file: `pack.json`.
   cases/<set>.jsonl     the cases, one line each
   pack.json             counts, hashes of the cases, of the source files and of the layouts
   ATTRIBUTION.md        sources, their licenses, how to find the authors
+  NOTICES.md            the notices of the word lists (Hunspell ru_RU, SCOWL, wordfreq) and the other sources
   attribution-se.tsv    one row for each Stack Exchange post: id, type, site, link, author, license
                         (only in a pack that holds such posts)
   LICENSE               CC BY-SA 4.0, for our annotation (not for the text of the sources)
@@ -96,3 +97,30 @@ The archive is deterministic: the same sources give the same tar, and with the s
 give other bytes of the archive from the same tar. The SHA-256 of the uncompressed tar does not depend on zstd: the
 command prints it and writes it beside the archive (`<file>.tar.sha256`; it cannot be inside the tar), and
 `zstd -dc {{file}} | shasum -a 256` gives the same value.
+
+## Checking the file
+
+The release of the pack (`https://github.com/tlgnkl/perekey/releases/tag/layoutbench-v1`) names the SHA-256 of
+`{{file}}` and of the tar inside it; a hash cannot be written into the pack itself. Check a download before you read it:
+
+```
+shasum -a 256 {{file}}                       # the hash of the release
+zstd -dc {{file}} | shasum -a 256            # the hash of the tar (does not depend on the zstd version)
+```
+
+Perekey's own bench takes the pack by its hash instead of building it from the sources:
+`scripts/quality.sh --pack https://github.com/tlgnkl/perekey/releases/download/layoutbench-v1/{{file}} --pack-sha256 <hash>`
+(`scripts/fetch-pack.sh` refuses a file whose hash does not match).
+
+## Licenses in short
+
+| What | License |
+|---|---|
+| The text of a case (sentences, posts, words) | The license of its source: `ATTRIBUTION.md`, `NOTICES.md`; Stack Exchange posts one by one in `attribution-se.tsv` |
+| Our annotation: the choice and order of the cases, the scenarios, the tokens, the marks | CC BY-SA 4.0 (`LICENSE`) |
+| The pack as a collection | Not one license: every part keeps its own |
+
+The annotation is a separate layer: it carries no text of a source, and each text keeps the license it came with, so
+no source has to be relicensed. CC BY-SA 4.0 is a license that CC BY-SA 3.0 text may be adapted under, and CC BY 2.0 FR,
+CC BY 4.0 and CC0 text may be combined with it. This pack holds Stack Exchange posts under CC BY-SA 3.0 and 4.0 only;
+a post under CC BY-SA 2.5 would keep that license, named in its row of `attribution-se.tsv`.

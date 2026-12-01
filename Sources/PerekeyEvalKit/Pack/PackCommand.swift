@@ -89,6 +89,7 @@ extension EvalCommands {
         files.append(.init(path: "\(policy.name)/README.md",
                            data: Data(texts.readme(policy: policy, summary: summary, zstd: zstdVersion).utf8)))
         files.append(.init(path: "\(policy.name)/ATTRIBUTION.md", data: Data(texts.attribution(policy: policy, summary: summary).utf8)))
+        files.append(.init(path: "\(policy.name)/NOTICES.md", data: Data(texts.notices.utf8)))
         if let attributionTable { files.append(.init(path: "\(policy.name)/attribution-se.tsv", data: Data(attributionTable.utf8))) }
 
         let tar = try TarArchive.bytes(files)
@@ -149,6 +150,7 @@ enum PackSourceHashes {
 /// The texts of the pack: the license and the README are files of `eval/pack`, the attribution is written from the policy.
 struct PackTexts {
     let license: String
+    let notices: String
     private let readmeTemplate: String
 
     init(directory: String) throws {
@@ -158,6 +160,7 @@ struct PackTexts {
             return text
         }
         license = try read("LICENSE")
+        notices = try read("NOTICES.md")
         readmeTemplate = try read("README.md")
     }
 
@@ -190,6 +193,11 @@ struct PackTexts {
         for entry in policy.entries.sorted(by: { $0.suite < $1.suite }) {
             text += "| `\(entry.suite)` | \(entry.sources.map(\.title).joined(separator: "; ")) |\n"
         }
+        text += "\n## What each license asks and where the pack does it\n\n| Source | License | What it asks | Done in |\n|---|---|---|---|\n"
+        for source in PackSource.allCases where used.contains(source) {
+            text += "| \(source.title) | \(source.license) | \(source.requirement) | \(source.fulfilledIn) |\n"
+        }
+        text += "\nThe full notices of the word lists are in `NOTICES.md`.\n"
         text += "\nThe files of the sources, with their SHA-256, are in `pack.json` (`sources`).\n"
         return text
     }

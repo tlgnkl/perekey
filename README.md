@@ -319,6 +319,12 @@ build without the flag has no voice, no FluidAudio and no WhisperKit.
 Without `dev-cert.sh` the app is signed ad hoc, and macOS forgets the
 Accessibility permission after every rebuild.
 
+**layoutbench-v1: the cases of the quality bench.** Any keyboard-layout switcher can be measured on the same typing
+cases: [layoutbench-v1-e1.tar.zst](https://github.com/tlgnkl/perekey/releases/download/layoutbench-v1/layoutbench-v1-e1.tar.zst)
+(37 221 cases, each text under the license of its source; hashes and use in
+[docs/layoutbench-release.md](docs/layoutbench-release.md), the bench in [docs/eval.md](docs/eval.md), in Russian).
+`scripts/quality.sh --pack <url> --pack-sha256 <hash>` plays the pack instead of building it from the sources.
+
 The roadmap is in [docs/PLAN.md](docs/PLAN.md), and what is still checked by
 hand is in [docs/manual-check.md](docs/manual-check.md) (both in Russian).
 

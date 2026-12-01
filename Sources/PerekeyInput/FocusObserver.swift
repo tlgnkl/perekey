@@ -147,6 +147,7 @@ private final class Worker: @unchecked Sendable {
     func activate(_ target: App?) {
         let switched = target != app
         app = target
+        log.info("Focus: activate \(target?.bundleID ?? "none", privacy: .public) switched=\(switched, privacy: .public) observer=\(self.observer != nil, privacy: .public)")
         if !switched { tracker.refreshed() }
         guard let target else {
             detach()
@@ -242,8 +243,11 @@ private final class Worker: @unchecked Sendable {
         let now = Self.now
         if status == .success, let value, CFGetTypeID(value) == AXUIElementGetTypeID() {
             let element = unsafeDowncast(value, to: AXUIElement.self)
-            apply(tracker.read(Element(element: element), focus: focus(of: element), at: now))
+            let read = focus(of: element)
+            log.info("Focus: read element, known=\(read.isKnown, privacy: .public) secure=\(read.isSecureField, privacy: .public)")
+            apply(tracker.read(Element(element: element), focus: read, at: now))
         } else {
+            log.info("Focus: read failed, AX error \(status.rawValue, privacy: .public)")
             note(tracker.readFailed(at: now))
         }
         if let delay = tracker.retryDelay(at: now) { scheduleRetry(after: delay) }
@@ -253,7 +257,10 @@ private final class Worker: @unchecked Sendable {
         // Another element is a new place even if it is a field of the same
         // kind, and the core forgets the word. The element published already,
         // or the first one after a switch, is not (`FocusTracker`).
-        apply(tracker.notified(Element(element: element), focus: focus(of: element), at: Self.now))
+        let notified = focus(of: element)
+        let before = tracker.lastPublished
+        log.info("Focus: notification, known=\(notified.isKnown, privacy: .public) secure=\(notified.isSecureField, privacy: .public), published before: known=\(before?.isKnown ?? false, privacy: .public) secure=\(before?.isSecureField ?? false, privacy: .public)")
+        apply(tracker.notified(Element(element: element), focus: notified, at: Self.now))
         // The notification can start the caret retries (or end them): the timer
         // follows the tracker, not the schedule from before it.
         if let delay = tracker.retryDelay(at: Self.now) {
@@ -295,6 +302,7 @@ private final class Worker: @unchecked Sendable {
 
     private func send(_ publication: FocusTracker<Element>.Publication?) {
         guard let publication else { return }
+        log.info("Focus: published known=\(publication.focus.isKnown, privacy: .public) secure=\(publication.focus.isSecureField, privacy: .public) change=\(String(describing: publication.change), privacy: .public)")
         publish(publication.focus, publication.change)
     }
 

@@ -178,6 +178,7 @@ final class InputController {
             }
         }
         secureInput.onChange = { [secureInput, weak self] isOn in
+            self?.log.info("Secure Input changed: \(isOn, privacy: .public)")
             pause.setSecureInput(isOn, owner: secureInput.ownerName)
             // The tap learns it from a key; a window that opens on a password field has none yet.
             engine.secureInputObserved(isOn)
@@ -681,6 +682,7 @@ final class InputController {
     /// read it now, and once more after the app had a moment to turn it on.
     /// `refresh` is cheap when nothing changed, and tells the engine when it did.
     private func readSecureInputAfterFocus() {
+        log.info("Secure Input after focus: monitor \(self.secureInput.isOn, privacy: .public), system \(SecureInput.isEnabled, privacy: .public)")
         secureInput.refresh()
         secureRecheck?.cancel()
         secureRecheck = Task { @MainActor [weak self] in

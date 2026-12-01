@@ -7,7 +7,8 @@
 //
 //   perekey-e2e check                 exit 0 if this process may post events
 //   perekey-e2e layout                print the current keyboard layout id
-//   perekey-e2e type [--delay-ms N] TEXT   type TEXT using ABC key codes
+//   perekey-e2e type [--delay-ms N] TEXT   type TEXT using ABC key codes; capitals and
+//                                     the Shift level (! ? : " …) go with Shift around the key
 //   perekey-e2e key NAME...           return, tab, delete, space, cmd-a, cmd-c, ctrl-d
 //   perekey-e2e option | shift        tap the modifier (flagsChanged down, up)
 //   perekey-e2e sleep-ms N            pause
@@ -19,33 +20,6 @@ import Carbon.HIToolbox
 import CoreGraphics
 import Foundation
 import PerekeyEvalKit
-
-/// Key codes of the ABC (US) layout: character -> (keyCode, needs Shift).
-let abc: [Character: (UInt16, Bool)] = {
-    var map: [Character: (UInt16, Bool)] = [:]
-    let letters: [(Character, UInt16)] = [
-        ("a", 0), ("s", 1), ("d", 2), ("f", 3), ("h", 4), ("g", 5), ("z", 6), ("x", 7),
-        ("c", 8), ("v", 9), ("b", 11), ("q", 12), ("w", 13), ("e", 14), ("r", 15),
-        ("y", 16), ("t", 17), ("o", 31), ("u", 32), ("i", 34), ("p", 35), ("l", 37),
-        ("j", 38), ("k", 40), ("n", 45), ("m", 46),
-    ]
-    for (ch, code) in letters {
-        map[ch] = (code, false)
-        map[Character(ch.uppercased())] = (code, true)
-    }
-    let digits: [(Character, UInt16)] = [
-        ("1", 18), ("2", 19), ("3", 20), ("4", 21), ("5", 23), ("6", 22), ("7", 26),
-        ("8", 28), ("9", 25), ("0", 29),
-    ]
-    for (ch, code) in digits { map[ch] = (code, false) }
-    let punctuation: [(Character, UInt16)] = [
-        (",", 43), (".", 47), (";", 41), ("'", 39), ("[", 33), ("]", 30), ("-", 27),
-        ("=", 24), ("/", 44), ("`", 50), ("\\", 42),
-    ]
-    for (ch, code) in punctuation { map[ch] = (code, false) }
-    map[" "] = (49, false)
-    return map
-}()
 
 func fail(_ message: String) -> Never {
     FileHandle.standardError.write(Data("perekey-e2e: \(message)\n".utf8))
@@ -85,25 +59,17 @@ func tapModifier(code: UInt16, flag: CGEventFlags, holdMs: Int = 40) {
 
 func typeText(_ text: String, delayMs: Int) {
     for ch in text {
-        guard let (code, shift) = abc[ch] else { fail("no ABC key for \"\(ch)\"") }
-        if shift {
-            // Shift down, key, Shift up: what a person does.
-            tapShiftAround { stroke(code, flags: .maskShift) }
-        } else {
-            stroke(code)
+        guard let events = E2EKeys.events(for: ch) else { fail("no ABC key for \"\(ch)\"") }
+        // Shift down, key, Shift up: what a person does (`E2EKeys.events`).
+        let source = CGEventSource(stateID: .hidSystemState)
+        for item in events {
+            let event = CGEvent(keyboardEventSource: source, virtualKey: item.keyCode, keyDown: item.down)
+            if item.isModifier { event?.type = .flagsChanged }
+            event?.flags = CGEventFlags(rawValue: item.flags)
+            post(event)
+            if item.down, !item.isModifier { pause(ms: 8) }
         }
         pause(ms: delayMs)
-    }
-}
-
-func tapShiftAround(_ body: () -> Void) {
-    let source = CGEventSource(stateID: .hidSystemState)
-    for down in [true, false] {
-        let event = CGEvent(keyboardEventSource: source, virtualKey: 56, keyDown: true)
-        event?.type = .flagsChanged
-        event?.flags = down ? .maskShift : []
-        post(event)
-        if down { body() }
     }
 }
 

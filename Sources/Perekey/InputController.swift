@@ -63,6 +63,9 @@ final class InputController {
     /// The second focus read after Secure Input ended. One at a time, and
     /// dropped on an app switch: a new one replaces the old.
     @ObservationIgnored private var focusRecheck: Task<Void, Never>?
+    /// The reads of Secure Input after a focus change: an app turns it on a moment after
+    /// its field takes the focus. A new focus replaces the old reads.
+    @ObservationIgnored private var secureRecheck: Task<Void, Never>?
     @ObservationIgnored private let log = Logger(subsystem: "app.perekey", category: "input")
     @ObservationIgnored private let hint = HintController()
     /// The correction the hint shows, so a late undo of an older one leaves it.
@@ -166,13 +169,18 @@ final class InputController {
         sources.onCurrentChanged = { engine.send(.layoutChanged($0)) }
         store.onChange = { [weak self] in self?.pushSettings() }
 
-        focus = FocusObserver { focus, change in
+        focus = FocusObserver { [weak self] focus, change in
             // Called on the accessibility thread.
             engine.send(.focusChanged(focus, change))
-            Task { @MainActor in pause.setPasswordField(focus.isKnown && focus.isSecureField) }
+            Task { @MainActor in
+                pause.setPasswordField(focus.isKnown && focus.isSecureField)
+                self?.readSecureInputAfterFocus()
+            }
         }
         secureInput.onChange = { [secureInput, weak self] isOn in
             pause.setSecureInput(isOn, owner: secureInput.ownerName)
+            // The tap learns it from a key; a window that opens on a password field has none yet.
+            engine.secureInputObserved(isOn)
             // Secure Input ends when the caret leaves a password field. If the
             // app's focus notification was lost, this read finds the new field
             // (a second one covers an app that updates AX a moment later).
@@ -667,6 +675,19 @@ final class InputController {
             if let stroke = map.stroke(for: letter), stroke.modifiers.isEmpty { return stroke.keyCode }
         }
         return fallback
+    }
+
+    /// A focus change may come with Secure Input, which no key announces yet:
+    /// read it now, and once more after the app had a moment to turn it on.
+    /// `refresh` is cheap when nothing changed, and tells the engine when it did.
+    private func readSecureInputAfterFocus() {
+        secureInput.refresh()
+        secureRecheck?.cancel()
+        secureRecheck = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(150))
+            guard !Task.isCancelled else { return }
+            self?.secureInput.refresh()
+        }
     }
 
     private func observeSystem() {

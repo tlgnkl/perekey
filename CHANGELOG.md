@@ -82,6 +82,9 @@ differently, what was fixed.
 
 ### Fixed
 
+- **Settings search finds the shortcut sets.** «Shift», «Option», «Control»
+  and «Command» now lead to the sets in Settings → Shortcuts (Shift, Option +
+  Shift, Control + Shift, Command + Shift, Double Shift, Two keys).
 - **Passwords and codes are not switched on their first letters.** A password
   such as «Ghbdtn123!» or a captcha began like a Russian word, and Perekey
   switched it after the third letter, before the digits came. Now, when the word

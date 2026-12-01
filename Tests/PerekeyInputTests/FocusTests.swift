@@ -487,7 +487,9 @@ struct FocusTrackerTests {
         var now = 0.002
         _ = tracker.read(7, focus: blind, at: now)
         while let delay = tracker.retryDelay(at: now) { now += delay; _ = tracker.read(7, focus: blind, at: now) }
-        #expect(tracker.read(8, focus: known, at: now + 0.3).publication == .init(focus: known, change: .moved))
+        // The last try is at `caretRetryOffsets.last`; the episode ends one settle window after it.
+        let after = now + Tracker.settleWindow + 0.05
+        #expect(tracker.read(8, focus: known, at: after).publication == .init(focus: known, change: .moved))
     }
 
     @Test func usedUpTriesDoNotEndTheEpisodeBeforeItsTime() {

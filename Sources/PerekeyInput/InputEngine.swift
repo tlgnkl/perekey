@@ -124,7 +124,8 @@ public final class InputEngine: @unchecked Sendable {
     private var retryTimer: CFRunLoopTimer?
     private var deadlineTimer: CFRunLoopTimer?
     private var held: [CGEvent] = []
-    private var secureInput = false
+    /// Secure Input as the machine was last told, by a key (`keyboard`) or by the main thread (`secureInputObserved`).
+    private(set) var secureInput = false
     private var disables: [Double] = []
     private var resumeTimer: CFRunLoopTimer?
     private var check: CaretCheckState?
@@ -175,6 +176,22 @@ public final class InputEngine: @unchecked Sendable {
         thread.qualityOfService = .userInteractive
         thread.start()
         started.wait()
+    }
+
+    /// Secure Input as the main thread read it. No key announces it when a window
+    /// opens with its password field focused: the machine, and the typing
+    /// recording with it, would take the field for a place to type in until the
+    /// first modifier key. The same change the tap makes on a key; one the
+    /// machine knows already is dropped.
+    public func secureInputObserved(_ on: Bool) {
+        perform { $0.tell(secureInput: on) }
+    }
+
+    /// Hands a change of Secure Input to the machine. Not a change: nothing.
+    func tell(secureInput on: Bool) {
+        guard on != secureInput else { return }
+        secureInput = on
+        handle(.secureInputChanged(on))
     }
 
     /// Delivers a non-key event: layouts, focus, settings, input lost.
@@ -410,8 +427,7 @@ public final class InputEngine: @unchecked Sendable {
             // Key presses do not arrive under Secure Input, modifier changes do.
             let secure = IsSecureEventInputEnabled()
             if secure != secureInput {
-                secureInput = secure
-                handle(.secureInputChanged(secure))
+                tell(secureInput: secure)
                 toMain(.secureInputChanged(secure))
             }
         }

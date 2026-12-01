@@ -7,18 +7,24 @@
 # It edits Perekey's settings file for that and restores it at exit.
 # Not for CI: it needs Accessibility for the terminal and a logged-in session.
 #
-# Usage: scripts/e2e.sh [--dry-run] [--no-build] [--apps "TextEdit Safari ..."]
+# Usage: scripts/e2e.sh [--dry-run] [--no-build] [--telegram] [--apps "TextEdit Safari ..."]
 #   --dry-run   print the plan, build nothing, post nothing
 #   --no-build  use the existing .build/app/Perekey.app and helper
+#   --telegram  also run Telegram. Off by default: it erases the draft of the open chat
 #   --apps      subset of: TextEdit Safari Terminal Chrome Telegram VSCode
+#               (naming Telegram here runs it too, without --telegram)
 #
 # Prerequisites:
 #   - Layouts ABC and Russian are the only two enabled; Option = retype, Shift = switch.
 #   - Perekey has Accessibility; the terminal running this script has it too.
 #   - Safari: Develop > Developer Settings > Allow JavaScript from Apple Events.
 #   - Chrome: View > Developer > Allow JavaScript from Apple Events.
-#   - Telegram: open any chat first (the text goes into the message field,
-#     nothing is sent). VS Code: open an empty file first.
+#   - TextEdit: switch off Edit > Spelling and Grammar > Correct Spelling Automatically.
+#     Its autocorrection hangs the reading of the text, and every case fails.
+#   - Telegram (only with --telegram or --apps): open any chat first (the text goes
+#     into the message field, nothing is sent). The scenario ERASES the draft of that
+#     chat: save what you wrote there first.
+#   - VS Code: open an empty file first.
 #   - Do not touch keyboard or mouse while it runs.
 set -euo pipefail
 
@@ -26,16 +32,20 @@ cd "$(dirname "$0")/.."
 
 DRY=0
 BUILD=1
-APPS="TextEdit Safari Terminal Chrome Telegram VSCode"
+TELEGRAM=0
+APPS="TextEdit Safari Terminal Chrome VSCode"
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --dry-run) DRY=1 ;;
         --no-build) BUILD=0 ;;
         --apps) APPS="$2"; shift ;;
+        --telegram) TELEGRAM=1 ;;
         *) echo "unknown option: $1" >&2; exit 64 ;;
     esac
     shift
 done
+# Telegram erases the draft of the open chat: only when asked for.
+if [[ $TELEGRAM -eq 1 && " $APPS " != *" Telegram "* ]]; then APPS="$APPS Telegram"; fi
 
 APP=".build/app/Perekey.app"
 # bundle.sh builds the voice build in .build/voice with PEREKEY_VOICE=1.

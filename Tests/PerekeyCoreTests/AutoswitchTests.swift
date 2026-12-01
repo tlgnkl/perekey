@@ -41,6 +41,154 @@ private let ru = Fixture.russian.id
         }
     }
 
+    /// "Ghb" starts a Russian word and switches at the third key; the digits and the symbol come later and
+    /// show a password: the whole word goes back to the layout it was typed in. The tails `; . [ '` are
+    /// letters in the Russian reading («ж», «ю», «х», «э»): the shape is read by what both readings call a letter.
+    @Test(arguments: ["Ghbdtn123! ", "Gthdjt227 ", "Cntgtyb709 ", "Ghbdtn123; ", "Ghbdtn123. ", "Ghbdtn123[ ",
+                      "Ghbdtn123' ", "Ghbdtn123, ", "Ghbdtn123] ", "Lheub[60 ", "Pfve;108 ", "Gkj[j826 "])
+    func aPasswordSwitchedInsideTheWordGoesBack(typed: String) {
+        var desk = Desk()
+        desk.type(typed)
+        #expect(desk.text == typed)
+        #expect(desk.appLayout == en)
+    }
+
+    /// One correction for the switch inside the word and its return: the hint and the count are not doubled.
+    @Test func aReturnIsOneCorrectionAndItsUndoIsNotOffered() throws {
+        var desk = Desk()
+        desk.type("Ghbdtn123! ")
+        #expect(desk.text == "Ghbdtn123! ")
+        #expect(desk.corrections.count <= 1)
+        for correction in desk.corrections {
+            #expect(correction.target == en)
+            #expect(!correction.undoable)
+        }
+    }
+
+    @Test(arguments: [("ghbdtn ", "привет "), ("ghbdtn! ", "привет! "), ("ghbdtn, ", "привет, "), ("ghbdtn... ", "привет... "),
+                      ("ghbdtn. ", "привет. "), ("1. ghbdtn ", "1. привет ")])
+    func aWordWithoutDigitsStillSwitchesInside(typed: String, expected: String) {
+        var desk = Desk()
+        desk.type(typed)
+        #expect(desk.text == expected)
+        #expect(desk.appLayout == ru)
+    }
+
+    /// A mark between the letters and the digits is no password: the word switches inside, as «Covid-19»
+    /// does, and the end keeps it switched.
+    @Test(arguments: [("ghbdtn-19 ", "привет-19 "), ("ghbdtn/a1 ", "привет/ф1 ")])
+    func aMarkBeforeTheDigitsIsNotAPassword(typed: String, expected: String) {
+        var desk = Desk()
+        desk.type(typed)
+        #expect(desk.text == expected)
+        #expect(desk.appLayout == ru)
+    }
+
+    @Test func backspaceRightAfterAReturnErasesOneKey() {
+        var desk = Desk()
+        desk.type("Ghbdtn123! ")
+        desk.press(KeyCode.delete)
+        #expect(desk.text == "Ghbdtn123!")
+        #expect(desk.appLayout == en)
+    }
+
+    @Test func anOptionTapRightAfterAReturnDoesNotBreakTheText() {
+        var desk = Desk()
+        desk.type("Ghbdtn123! ")
+        desk.tapOption()
+        #expect(desk.text == "Привет123! ", "the retype by hand still works after a return")
+    }
+
+    @Test func aUnitAfterANumberStaysAsTyped() {
+        var desk = Desk(current: Fixture.russian.id)
+        desk.type("205 шт ", on: Fixture.russian)
+        #expect(desk.text == "205 шт ")
+        #expect(desk.appLayout == ru)
+    }
+
+    /// A short Russian word with a vowel after a number is no unit: "10 ещ 20" is "10 to 20".
+    @Test(arguments: [("10 ещ 20 ", "10 to 20 "), ("5 шы 1 ", "5 is 1 "), ("3 фе 4 ", "3 at 4 "), ("7 ща 8 ", "7 of 8 ")])
+    func aShortWordAfterANumberThatIsNoUnitStillSwitches(typed: String, expected: String) {
+        var desk = Desk(current: Fixture.russian.id)
+        desk.type(typed, on: Fixture.russian)
+        #expect(desk.text == expected)
+    }
+
+    @Test(arguments: ["5 шт ", "5 кг ", "5 мб ", "5 гб ", "5 см "])
+    func aUnitAfterANumberOfEveryKindStays(typed: String) {
+        var desk = Desk(current: Fixture.russian.id)
+        desk.type(typed, on: Fixture.russian)
+        #expect(desk.text == typed)
+    }
+
+    /// «руб» is "he,": its English reading ends in a mark, and the short-word rule would switch it, so the
+    /// second part of `isUnit` is reached (without it «5 руб» is «5 he,»). «га» has a vowel and no mark: it is
+    /// no unit, and it stays by the ranks alone, not by `isUnit`: "ha" (97, as in the real model) is behind
+    /// «га» (146), so the rule of short words keeps it with or without a number before it.
+    @Test(arguments: ["5 руб ", "10 га "])
+    func aFrequentWordAfterANumberStaysWhenTheEnglishReadingIsNotAhead(typed: String) {
+        var desk = Desk(current: Fixture.russian.id)
+        desk.type(typed, on: Fixture.russian)
+        #expect(desk.text == typed)
+    }
+
+    /// English function words typed on the Russian keys after a number have no vowel in the Russian reading,
+    /// but the model does not know them as Russian ("щк" is "or") or knows them as rare ("ьн" is "my"): they switch.
+    @Test(arguments: [("10 щк 20 ", "10 or 20 "), ("3 щт ", "3 on "), ("7 фь ", "7 am "), ("5 ьн ", "5 my "),
+                      ("5 тщ ", "5 no "), ("5 вщ ", "5 do "), ("5 пщ ", "5 go "), ("5 гз ", "5 up "), ("5 фт ", "5 an ")])
+    func anEnglishWordAfterANumberOnTheRussianKeysSwitches(typed: String, expected: String) {
+        var desk = Desk(current: Fixture.russian.id)
+        desk.type(typed, on: Fixture.russian)
+        #expect(desk.text == expected)
+    }
+
+    @Test(arguments: ["5 тб ", "5 мл ", "5 дн "])
+    func aRarerUnitAfterANumberStays(typed: String) {
+        var desk = Desk(current: Fixture.russian.id)
+        desk.type(typed, on: Fixture.russian)
+        #expect(desk.text == typed)
+    }
+
+    /// The same units against an English reading that is frequent (a made-up one, ahead of the unit by more than
+    /// the margin of a short word): without a number before them the rule of short words switches them, so it is
+    /// `isUnit` that keeps them after a number, and not the ranks. «руб» is "he," in the fixture (rank 214 as
+    /// in the real model).
+    @Test(arguments: ["тб", "мл", "дн", "шт", "кг", "руб"])
+    func aUnitIsKeptByTheRuleAndNotByTheRanks(word: String) {
+        let model = ModelFixture.model(withEnglishWords: [("n", 220), ("vk", 220), ("ly", 220), ("in", 235), ("ru", 220),
+                                                          ("he", 214)], russianPairs: [])
+        let classifier = Classifier(model: model)
+        var context = Classifier.Context()
+        let strokes = Fixture.russian.strokes(word)
+        #expect(classifier.classify(strokes, typed: Fixture.russian, other: Fixture.abc, context: context).verdict
+            == .switch(to: Fixture.abc.id), "\(word) without a number")
+        context.followsNumber = true
+        #expect(classifier.classify(strokes, typed: Fixture.russian, other: Fixture.abc, context: context).verdict
+            == .keep, "\(word) after a number")
+    }
+
+    /// The tail "1, " is a mark in both readings: the password shape is read by both.
+    @Test func aPasswordWithOneDigitAndACommaStaysAsTyped() {
+        var desk = Desk()
+        desk.type("ghbdtn1, ")
+        #expect(desk.text == "ghbdtn1, ")
+        #expect(desk.appLayout == en)
+    }
+
+    /// A letter after the digits shows no password in both readings: the switch inside the word is not returned.
+    @Test func aWordWithALetterAfterTheDigitsIsNotReturned() {
+        var desk = Desk()
+        desk.type("Ghbdtn123a ")
+        #expect(desk.text == "Привет123ф ")
+        #expect(desk.appLayout == ru)
+    }
+
+    @Test func aLatinLetterAfterANumberSwitchesAsBefore() {
+        var desk = Desk()
+        desk.type("5 d ")
+        #expect(desk.text == "5 в ")
+    }
+
     @Test func markAfterASwitchInsideTheWordIsOneCorrection() throws {
         var desk = Desk()
         desk.type("ytn, ")

@@ -82,6 +82,25 @@ differently, what was fixed.
 
 ### Fixed
 
+- **Passwords and codes are not switched on their first letters.** A password
+  such as «Ghbdtn123!» or a captcha began like a Russian word, and Perekey
+  switched it after the third letter, before the digits came. Now, when the word
+  ends and the whole of it is letters followed by digits and marks, or a
+  password, Perekey returns it to the layout you typed it in. On the quality
+  bench the harm to passwords fell from 340 to 13 per thousand. The price: a
+  Russian word with a digit typed in Latin letters («привет2», typed «ghbdtn2»)
+  now stays «ghbdtn2». The rule «a word with digits stays as typed» always held at
+  the end of a word; the early switch used to mend it by chance, and the return
+  does not.
+
+- **A unit after a number stays as typed.** «205 шт», «445 мб» and «570 руб»
+  turned into «205 in», «445 v,» and «570 he,». A Cyrillic unit of measure after
+  a number (a word the Russian model knows as frequent, without a vowel or
+  with an English reading that ends in a mark) is no longer switched by the
+  short-word rule. English words typed on Russian keys («щк» is «or», «щт» is
+  «on») still switch. The price: «a», «i» and «in» typed on Russian keys after a number («ф», «ш», «шт» in Russian) stay as typed, and so does «km»; «cm», «kg», «mm», «um», «pm» stay by the rule of short words, which never switches to a reading under rank 160. Other short
+  words after a number switch as before: «10 ещ 20» is still «10 to 20».
+
 - **Retyping a first word works again in TextEdit and Notes.** Right after
   Perekey typed a word at the start of a sentence, macOS capitalized it
   («привет» became «Привет»). Perekey then found the word changed, did

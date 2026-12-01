@@ -21,6 +21,10 @@ enum ModelFixture {
         ("ещё", 200), ("всё", 210), ("все", 215), ("трёхзвёздный", 60),
         // End in б, ж and х, which share their keys with ",", ";" and "[".
         ("нет", 225), ("хлеб", 160), ("нож", 150), ("их", 215),
+        // Units of measure, and the Russian words that English function words read as on the Russian keys,
+        // with the ranks of the real model: «ьн» is "my", «тщ» "no", «фт» "an".
+        ("шт", 133), ("кг", 158), ("мб", 116), ("гб", 124), ("см", 174), ("мл", 135), ("дн", 113), ("тб", 107),
+        ("руб", 164), ("га", 146), ("ьн", 45), ("тщ", 61), ("вщ", 75), ("пщ", 42), ("гз", 75), ("фт", 89),
     ]
 
     /// Words that take "ё" unambiguously: what the builder derives from the dictionary.
@@ -64,7 +68,7 @@ enum ModelFixture {
         ("most", 200), ("people", 205), ("my", 215), ("over", 200), ("know", 205), ("water", 190),
         ("than", 205), ("call", 190), ("first", 200), ("who", 210), ("may", 200), ("down", 200), ("side", 185),
         ("been", 205), ("now", 210), ("find", 195), ("hello", 190), ("world", 195), ("code", 185),
-        ("keyboard", 160), ("layout", 160), ("don't", 200), ("world's", 150), ("print", 170), ("let", 190),
+        ("am", 185), ("ha", 97), ("keyboard", 160), ("layout", 160), ("don't", 200), ("world's", 150), ("print", 170), ("let", 190),
         ("func", 120), ("var", 140), ("return", 170), ("switch", 170), ("iphone", 170),
     ]
 

@@ -147,6 +147,13 @@ import Testing
         #expect(Self.typed("hello ghbdtn ") == "hello привет ")
     }
 
+    /// A switch inside the word that carried short words is not returned at its end: the return would have to
+    /// bring the carried words back too. The word stays as the switch left it (a known gap, docs/classifier.md).
+    @Test func aSwitchThatCarriedShortWordsIsNotReturnedAtTheEnd() {
+        #expect(Self.typed("hello d ghbdtn123 ") == "hello в привет123 ")
+        #expect(Self.typed("hello d ghbdtn123 ", carried: 0) == "hello d ghbdtn123 ")
+    }
+
     @Test func aSwitchAtTheWordsEndCarriesTooAsOneCorrection() throws {
         var desk = Self.desk()
         desk.type("hello d vbh ")

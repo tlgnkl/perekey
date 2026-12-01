@@ -146,6 +146,11 @@ public struct Classifier: Sendable {
         /// The word starts a sentence: after `. ! ?`, a line end, or at the
         /// start of a field. Read by `Options.shortWordSentenceStart` only.
         public var startsSentence = false
+        /// The word before is a number ("205", "15:30", "3,5"): the word judged may be its unit ("шт", "гб", "руб").
+        /// Read by the rule of short words only, and only for a Cyrillic word whose other reading is English
+        /// (`Classifier.isUnit`): a Latin letter after a number ("241 b" is "241 и") and any other short word
+        /// ("10 ещ 20" is "10 to 20") decide as before.
+        public var followsNumber = false
 
         /// The language the previous word was judged to be in, e.g. "ru".
         public var previousLanguage: String? { recent.latest }
@@ -740,6 +745,22 @@ public struct Classifier: Sendable {
         return reading.rank == nil ? .unknown : .rare
     }
 
+    /// The lowest Russian rank of a unit of measure ("тб" 107, "мг" 128); the words without a vowel that
+    /// read as English function words stand lower ("ьн" is "my" 45, "тщ" "no" 61, "фт" "an" 89) or are no
+    /// word at all ("щк" is "or", "фь" "am"). Checked on the model: no unit is under it, and no English word
+    /// but "a", "i" and "in" (Russian "ф", "ш", "шт" are frequent) is over it.
+    static let unitMinRank = 100
+
+    /// A unit of measure typed in a Cyrillic layout, after a number: a word without a vowel that the
+    /// Russian model knows as frequent ("шт", "кг", "мб", "гб", "см", "мл", "дн", "г", "л"), or a word the
+    /// model knows as frequent whose English reading ends in a mark in place of a letter ("руб" is "he,":
+    /// the short-word rule would switch it). A word with a vowel and no mark ("ещ" is "to", "ща" is "of",
+    /// "га") is no unit, and neither is a vowelless word the model does not know or knows as rare
+    /// ("щк" is "or", "ьн" is "my"): those are English typed on Russian keys.
+    private func isUnit(_ typed: Reading, _ other: Reading) -> Bool {
+        typed.isWord && Int(typed.rank ?? 0) >= Self.unitMinRank && (typed.vowels == 0 || other.symbols > 0)
+    }
+
     private func compare(_ typed: Reading, _ other: Reading, typed typedLayout: LayoutMap, other otherLayout: LayoutMap,
                          languages: (typed: LanguageModel.Language, other: LanguageModel.Language),
                          context: Context) -> Decision
@@ -804,7 +825,7 @@ public struct Classifier: Sendable {
             // says little about the language of the next one.
             let fresh = options.shortWordSentenceStart && context.startsSentence
             let wins: Bool
-            if typed.letters == 0
+            if typed.letters == 0 || (context.followsNumber && otherCode == "en" && isUnit(typed, other))
                 || (!fresh && context.previousLanguage == typedCode && !isMixed(context.recent, typedCode, otherCode))
             {
                 wins = false
@@ -969,6 +990,8 @@ struct Reading {
     /// Quotes and brackets stripped from the start.
     var openers = 0
     var digits = 0
+    /// Cyrillic vowels among the letters ("шт" has none): the mark of an abbreviation.
+    var vowels = 0
     var upper = 0
     var lower = 0
     /// Capitals after the first character of the core.
@@ -994,6 +1017,15 @@ struct Reading {
     /// The ASCII digits "0" to "9".
     static func isDigit(_ scalar: UInt32) -> Bool {
         scalar >= 0x30 && scalar <= 0x39
+    }
+
+    /// The vowels of the Cyrillic alphabets of the model (ru, uk, be, kk), folded to lower case.
+    static func isCyrillicVowel(_ scalar: UInt32) -> Bool {
+        switch scalar {
+        case 0x430, 0x435, 0x451, 0x438, 0x43E, 0x443, 0x44B, 0x44D, 0x44E, 0x44F, 0x456, 0x457, 0x454, 0x4E9, 0x4B1,
+             0x4AF, 0x4D9, 0x4E3: true
+        default: false
+        }
     }
 
     /// The hyphen-minus, which joins the parts of a word.
@@ -1081,6 +1113,7 @@ struct Reading {
             let symbol = language.symbol(scalar)
             if symbol >= 2 {
                 symbols[letters] = symbol
+                if Self.isCyrillicVowel(foldedScalar) { vowels += 1 }
                 letters += 1
                 if foldedScalar != scalar {
                     upper += 1

@@ -109,7 +109,7 @@ extension EvalCommands {
         try "\(hash)  \((target as NSString).lastPathComponent)\n".write(toFile: target + ".sha256", atomically: true, encoding: .utf8)
         // The hash of the tar cannot be inside the tar; it sits beside the archive and is the one of `zstd -d`.
         let tarName = ((target as NSString).lastPathComponent as NSString).deletingPathExtension
-        try "\(Runner.sha256(tar))  \(tarName)\n".write(toFile: target + ".tar.sha256", atomically: true, encoding: .utf8)
+        try "\(Runner.sha256(tar))  \(tarName)\n".write(toFile: (target as NSString).deletingPathExtension + ".sha256", atomically: true, encoding: .utf8)
         let cases = entries.reduce(0) { $0 + $1.report.scenarios.values.reduce(0) { $0 + $1.cases } }
         EvalContext.out("pack \(policy.name)  tier \(policy.tier.rawValue)  suites \(entries.count)  cases \(cases)  files \(files.count)")
         EvalContext.out("tar sha256  \(Runner.sha256(tar))  (\(tar.count) bytes)")

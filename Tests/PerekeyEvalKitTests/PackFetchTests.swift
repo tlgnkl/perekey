@@ -85,6 +85,25 @@ import Testing
         #expect(none.status == 2)
     }
 
+    @Test func anUnpackedFolderWithoutTheMarkIsUnpackedAgain() throws {
+        let pack = try Self.makePack()
+        defer { try? FileManager.default.removeItem(at: pack.folder) }
+        let cache = pack.folder.appendingPathComponent("cache")
+        let first = try Self.run("scripts/fetch-pack.sh", [pack.file.path, pack.sha256, cache.path])
+        #expect(first.status == 0, "\(first.err)")
+        let folder = cache.appendingPathComponent(pack.sha256)
+        #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent(".ok").path))
+        // A cut unpacking: the cases folder is there, the mark is not, and a file of the pack is missing.
+        let cases = folder.appendingPathComponent("cases")
+        let victim = try FileManager.default.contentsOfDirectory(atPath: cases.path).sorted().first!
+        try FileManager.default.removeItem(at: cases.appendingPathComponent(victim))
+        try FileManager.default.removeItem(at: folder.appendingPathComponent(".ok"))
+        let again = try Self.run("scripts/fetch-pack.sh", ["/no/such/file.tar.zst", pack.sha256, cache.path])
+        #expect(again.status == 0, "\(again.err)")
+        #expect(FileManager.default.fileExists(atPath: cases.appendingPathComponent(victim).path))
+        #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent(".ok").path))
+    }
+
     @Test func aHashThatIsNotSHA256IsRefusedAndPlainHTTPIsNot() throws {
         let short = try Self.run("scripts/fetch-pack.sh", ["x.tar.zst", "abc"])
         #expect(short.status == 2)

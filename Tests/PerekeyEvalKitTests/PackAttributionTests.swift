@@ -275,7 +275,7 @@ import Testing
         #expect(readme.contains("zstd \(version)"), "the README names the zstd the hash was made with")
         #expect(!readme.contains("{{"))
         // The hash of the uncompressed tar is beside the archive (it cannot be inside the tar) and is the one of `zstd -d`.
-        let sidecar = try String(contentsOfFile: work + "/se.tar.zst.tar.sha256", encoding: .utf8)
+        let sidecar = try String(contentsOfFile: work + "/se.tar.sha256", encoding: .utf8)
         let tar = try SuiteFixtures.capture(try Zstd.executable(), ["-dc", work + "/se.tar.zst"])
         #expect(sidecar == "\(Runner.sha256(tar))  se.tar\n")
         #expect(result.out.contains("zstd \(version)"))

@@ -10,7 +10,7 @@
 #   <sha256>        SHA-256 of the .tar.zst file. Required: a pack that is not checked is not read
 #   cache folder    default: .build/pack-cache. The file is kept as <sha256>.tar.zst, unpacked into <sha256>/
 #
-# A file in the cache is checked again every time; a wrong one is deleted and fetched again. A download that
+# The unpacked folder counts only with the mark <sha256>/.ok, put after the whole unpacking. A file in the cache is checked again every time; a wrong one is deleted and fetched again. A download that
 # does not match the hash is deleted and the script stops with status 2. Needs `zstd` and `curl` (for a URL).
 # The address of the pack of Perekey:
 #   https://github.com/tlgnkl/perekey/releases/download/layoutbench-v1/layoutbench-v1-e1.tar.zst
@@ -35,7 +35,7 @@ if [[ ! -f "$file" ]]; then
     part="$file.part.$$"
     trap 'rm -f "$part"' EXIT
     case "$source" in
-        https://*) curl -fsSL --retry 3 -o "$part" "$source" || { echo "fetch-pack: cannot download $source" >&2; exit 2; } ;;
+        https://*) curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 -o "$part" "$source" || { echo "fetch-pack: cannot download $source" >&2; exit 2; } ;;
         http://*) echo "fetch-pack: only https:// is fetched" >&2; exit 2 ;;
         *) [[ -f "$source" ]] || { echo "fetch-pack: no file $source" >&2; exit 2; }; cp "$source" "$part" ;;
     esac
@@ -48,7 +48,7 @@ if [[ ! -f "$file" ]]; then
     rm -rf "$cache/$want"
 fi
 
-if [[ ! -d "$cache/$want/cases" ]]; then
+if [[ ! -f "$cache/$want/.ok" ]]; then
     rm -rf "$cache/$want.part"
     mkdir -p "$cache/$want.part"
     zstd -dc "$file" | tar -x -C "$cache/$want.part"
@@ -57,6 +57,7 @@ if [[ ! -d "$cache/$want/cases" ]]; then
     [[ ${#inner[@]} -eq 1 && -d "${inner[0]}cases" ]] || { echo "fetch-pack: the archive has no <name>/cases" >&2; rm -rf "$cache/$want.part"; exit 2; }
     rm -rf "$cache/$want"
     mv "${inner[0]}" "$cache/$want"
+    : > "$cache/$want/.ok"    # the mark of a complete unpacking; a folder without it is unpacked again
     rm -rf "$cache/$want.part"
 fi
 echo "$cache/$want/cases"

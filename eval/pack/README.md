@@ -121,6 +121,6 @@ Perekey's own bench takes the pack by its hash instead of building it from the s
 | The pack as a collection | Not one license: every part keeps its own |
 
 The annotation is a separate layer: it carries no text of a source, and each text keeps the license it came with, so
-no source has to be relicensed. CC BY-SA 4.0 is a license that CC BY-SA 3.0 text may be adapted under, and CC BY 2.0 FR,
-CC BY 4.0 and CC0 text may be combined with it. This pack holds Stack Exchange posts under CC BY-SA 3.0 and 4.0 only;
-a post under CC BY-SA 2.5 would keep that license, named in its row of `attribution-se.tsv`.
+no source is relicensed: the pack is a collection, and each text stays under the license of its source. Of the Stack
+Exchange posts, 1,020 are under CC BY-SA 3.0 and 965 under CC BY-SA 4.0; each row of `attribution-se.tsv` gives the
+link to the post, the author and the license. A post under CC BY-SA 2.5 would keep that license, named in its row.

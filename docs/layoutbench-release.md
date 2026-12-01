@@ -8,9 +8,9 @@
 
 | Файл | SHA-256 |
 |---|---|
-| `layoutbench-v1-e1.tar.zst` (1 465 462 байта) | `e316dcf96667b6f5a6fea9133aaf52a7239f22fca456bf4c53c3999e2b2bf102` |
+| `layoutbench-v1-e1.tar.zst` (1 465 402 байта) | `815e2a50954d289db0793cf0973f7863e030db1439f2e6c7a6d21843bc949e3b` |
 | `layoutbench-v1-e1.tar.zst.sha256` | строка `shasum -a 256 -c` для файла выше |
-| `layoutbench-v1-e1.tar.sha256` | хэш tar до сжатия: `f180ad741e4c323342327677c37dd399e559767dfdf40833c27912fff7c6ea69` |
+| `layoutbench-v1-e1.tar.sha256` | хэш tar до сжатия: `53d0bb939507b2bc1ee691e5bf4a42ba91de791e0eb2363e73aaf69b7ac81b1e` |
 
 Адрес ассета: `https://github.com/tlgnkl/perekey/releases/download/layoutbench-v1/layoutbench-v1-e1.tar.zst`.
 Хэш tar не зависит от версии `zstd`, хэш `.tar.zst` получен с `zstd 1.5.7` (уровень 19, один поток). Пакет собран на
@@ -55,8 +55,9 @@ PostgreSQL License; публичный пакет их не берёт), наб�
 
 `LICENSE` пакета — CC BY-SA 4.0, и только для того, что добавил стенд: выбор и порядок случаев, сценарии, токены, метки.
 Текст каждого случая остаётся под лицензией источника; пакет — подборка, и ни один источник не перелицензируется.
-CC BY-SA 4.0 совместима с остальными: тексты CC BY-SA 3.0 разрешено адаптировать под 4.0; CC BY 2.0 FR, CC BY 4.0 и CC0
-сочетаются с ней. Пост под CC BY-SA 2.5 (в этой сборке их нет) остался бы под 2.5, и `attribution-se.tsv` назвал бы его.
+Из Stack Exchange в пакете 1 020 постов под CC BY-SA 3.0 и 965 под CC BY-SA 4.0: каждый остаётся под своей лицензией,
+у каждого в `attribution-se.tsv` есть ссылка на пост, автор и лицензия. Пост под CC BY-SA 2.5 (в этой сборке их нет)
+остался бы под 2.5, и `attribution-se.tsv` назвал бы его.
 Лицензию кода Perekey (GPL-3.0-or-later) этот пакет не затрагивает: кода в нём нет.
 
 ## Заметка к выпуску (русский)
@@ -69,8 +70,8 @@ CC BY-SA 4.0 совместима с остальными: тексты CC BY-SA
 - **Лицензия.** Текст каждого случая — под лицензией своего источника (Tatoeba CC BY 2.0 FR, Stack Exchange CC BY-SA
   3.0/4.0, Википедия CC BY-SA 4.0, GeoNames и tldr-pages CC BY 4.0, Wikidata CC0, списки слов — их условия).
   Авторы — в `ATTRIBUTION.md`, `NOTICES.md` и `attribution-se.tsv`. Наша разметка — CC BY-SA 4.0 (`LICENSE`).
-- **Хэши.** `layoutbench-v1-e1.tar.zst`: SHA-256 `e316dcf96667b6f5a6fea9133aaf52a7239f22fca456bf4c53c3999e2b2bf102`;
-  tar внутри: `f180ad741e4c323342327677c37dd399e559767dfdf40833c27912fff7c6ea69` (не зависит от версии `zstd`).
+- **Хэши.** `layoutbench-v1-e1.tar.zst`: SHA-256 `815e2a50954d289db0793cf0973f7863e030db1439f2e6c7a6d21843bc949e3b`;
+  tar внутри: `53d0bb939507b2bc1ee691e5bf4a42ba91de791e0eb2363e73aaf69b7ac81b1e` (не зависит от версии `zstd`).
 - **Как использовать.** `zstd -dc layoutbench-v1-e1.tar.zst | tar -x`, затем
   `perekey-eval play --cases layoutbench-v1-e1/cases --model <модели> --layouts <раскладки> --out run` и
   `perekey-eval report run`. Исходы (`ok`, `harm`, `fixed`, `miss`, `botched`) и формат случая — в `README.md` пакета.
@@ -89,8 +90,8 @@ passwords, links).
   3.0/4.0, Wikipedia CC BY-SA 4.0, GeoNames and tldr-pages CC BY 4.0, Wikidata CC0, the word lists under their own
   terms). Authors are in `ATTRIBUTION.md`, `NOTICES.md` and `attribution-se.tsv`. Our annotation is CC BY-SA 4.0
   (`LICENSE`).
-- **Hashes.** `layoutbench-v1-e1.tar.zst`: SHA-256 `e316dcf96667b6f5a6fea9133aaf52a7239f22fca456bf4c53c3999e2b2bf102`;
-  the tar inside: `f180ad741e4c323342327677c37dd399e559767dfdf40833c27912fff7c6ea69` (independent of the `zstd`
+- **Hashes.** `layoutbench-v1-e1.tar.zst`: SHA-256 `815e2a50954d289db0793cf0973f7863e030db1439f2e6c7a6d21843bc949e3b`;
+  the tar inside: `53d0bb939507b2bc1ee691e5bf4a42ba91de791e0eb2363e73aaf69b7ac81b1e` (independent of the `zstd`
   version).
 - **Usage.** `zstd -dc layoutbench-v1-e1.tar.zst | tar -x`, then
   `perekey-eval play --cases layoutbench-v1-e1/cases --model <models> --layouts <layouts> --out run` and

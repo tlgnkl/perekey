@@ -19,9 +19,14 @@ heldout bench pairs`: `en b748…`, `ru 84f3…`, `uk 3af4…` (как в `data/
 
 ```
 PEREKEY_DATA_CACHE=<кэш> perekey-eval cases pack --tier ci --out <каталог>
-tar sha256  f180ad741e4c323342327677c37dd399e559767dfdf40833c27912fff7c6ea69   (27 187 200 байт)
-sha256      e316dcf96667b6f5a6fea9133aaf52a7239f22fca456bf4c53c3999e2b2bf102   (zstd 1.5.7, уровень 19; 1 465 462 байта)
+tar sha256  53d0bb939507b2bc1ee691e5bf4a42ba91de791e0eb2363e73aaf69b7ac81b1e   (27 187 200 байт)
+sha256      815e2a50954d289db0793cf0973f7863e030db1439f2e6c7a6d21843bc949e3b   (zstd 1.5.7, уровень 19; 1 465 402 байта)
 ```
+
+Правка от ревью (01.12.2026): в `README.md` пакета заменён последний абзац о лицензиях (без слов об адаптации CC BY-SA 3.0
+под 4.0). Кэш данных прогона к тому дню удалён, а Tatoeba и GeoNames не закреплены, поэтому пакет не собирали заново:
+в готовом tar заменили только `README.md` (остальные 33 файла совпадают побайтно), tar собран тем же заголовком ustar,
+`zstd -19 -T1` дважды дал один хэш. Хэши выше — после правки; прежние: tar `f180ad74…`, `.tar.zst` `e316dcf9…`.
 
 Хэш tar не зависит от версии `zstd`; хэш `.tar.zst` получен с `zstd 1.5.7` и с другой версией может отличаться
 (`zstd -dc layoutbench-v1-e1.tar.zst | shasum -a 256` даёт хэш tar). 28 наборов, 37 221 случай, 34 файла в архиве
@@ -76,7 +81,7 @@ sha256      e316dcf96667b6f5a6fea9133aaf52a7239f22fca456bf4c53c3999e2b2bf102   (
 (`disputed`, `silent`), коммит `2437456`:
 
 ```
-CASES=$(scripts/fetch-pack.sh layoutbench-v1-e1.tar.zst e316dcf96667b6f5a6fea9133aaf52a7239f22fca456bf4c53c3999e2b2bf102)
+CASES=$(scripts/fetch-pack.sh layoutbench-v1-e1.tar.zst 815e2a50954d289db0793cf0973f7863e030db1439f2e6c7a6d21843bc949e3b)
 perekey-eval play --cases "$CASES" --model <каталог модели> --cache <кэш> --lexicon <каталог> --layouts eval/layouts --out run-lex
 perekey-eval report run-lex --format md
 ```

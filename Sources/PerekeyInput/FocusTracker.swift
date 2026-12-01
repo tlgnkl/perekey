@@ -92,9 +92,7 @@ struct FocusTracker<Element: Equatable> {
 
     /// The caret retries after a switch: when the focus became known blind,
     /// and the tries at the caret so far (failed reads count too).
-    /// `fromSwitch`: the episode began with the switch to the app, not with a
-    /// move inside it.
-    private struct Blind { var since: Double; var reads = 0; var fromSwitch = false }
+    private struct Blind { var since: Double; var reads = 0 }
     /// The last `found` kept the tries of the blind element it replaced.
     private var blindContinued = false
     /// The last `found` began tries of its own.
@@ -205,7 +203,7 @@ struct FocusTracker<Element: Equatable> {
         }
         var carried = old
         if blindContinued, carried == nil, !focus.caretReadable, !focus.isSecureField {
-            carried = Blind(since: knownAt ?? time, fromSwitch: true)
+            carried = Blind(since: knownAt ?? time)
         }
         if element != new { settlingSince = nil; blind = blindContinued ? carried : nil }
         element = new
@@ -215,7 +213,7 @@ struct FocusTracker<Element: Equatable> {
             self.switchedAt = nil
             knownAt = afterSwitch ? time : nil
             settlingSince = afterSwitch ? time : nil
-            blind = afterSwitch && !focus.caretReadable && !focus.isSecureField ? Blind(since: time, fromSwitch: true) : nil
+            blind = afterSwitch && !focus.caretReadable && !focus.isSecureField ? Blind(since: time) : nil
         } else if let current = blind, focus.isKnown {
             if focus.caretReadable {
                 note = .caretReadable(seconds: time - current.since, reads: current.reads + 1)

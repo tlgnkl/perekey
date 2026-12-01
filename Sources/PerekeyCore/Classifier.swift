@@ -755,7 +755,8 @@ public struct Classifier: Sendable {
     /// Russian model knows as frequent ("шт", "кг", "мб", "гб", "см", "мл", "дн", "г", "л"), or a word the
     /// model knows as frequent whose English reading ends in a mark in place of a letter ("руб" is "he,":
     /// the short-word rule would switch it). A word with a vowel and no mark ("ещ" is "to", "ща" is "of",
-    /// "га") is no unit, and neither is a vowelless word the model does not know or knows as rare ("щк" is "or", "ьн" is "my"): those are English typed in Russian keys.
+    /// "га") is no unit, and neither is a vowelless word the model does not know or knows as rare
+    /// ("щк" is "or", "ьн" is "my"): those are English typed on Russian keys.
     private func isUnit(_ typed: Reading, _ other: Reading) -> Bool {
         typed.isWord && Int(typed.rank ?? 0) >= Self.unitMinRank && (typed.vowels == 0 || other.symbols > 0)
     }

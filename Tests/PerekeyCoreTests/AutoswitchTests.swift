@@ -123,7 +123,8 @@ private let ru = Fixture.russian.id
 
     /// «руб» is "he,": its English reading ends in a mark, and the short-word rule would switch it, so the
     /// second part of `isUnit` is reached (without it «5 руб» is «5 he,»). «га» has a vowel and no mark: it is
-    /// no unit, and stays because "ha" (rank 97) is behind «га» (146).
+    /// no unit, and it stays by the ranks alone, not by `isUnit`: "ha" (97, as in the real model) is behind
+    /// «га» (146), so the rule of short words keeps it with or without a number before it.
     @Test(arguments: ["5 руб ", "10 га "])
     func aFrequentWordAfterANumberStaysWhenTheEnglishReadingIsNotAhead(typed: String) {
         var desk = Desk(current: Fixture.russian.id)
@@ -146,6 +147,24 @@ private let ru = Fixture.russian.id
         var desk = Desk(current: Fixture.russian.id)
         desk.type(typed, on: Fixture.russian)
         #expect(desk.text == typed)
+    }
+
+    /// The same units against an English reading that is frequent (a made-up one, ahead of the unit by more than
+    /// the margin of a short word): without a number before them the rule of short words switches them, so it is
+    /// `isUnit` that keeps them after a number, and not the ranks. «руб» is "he," in the fixture (rank 214 as
+    /// in the real model).
+    @Test(arguments: ["тб", "мл", "дн", "шт", "кг", "руб"])
+    func aUnitIsKeptByTheRuleAndNotByTheRanks(word: String) {
+        let model = ModelFixture.model(withEnglishWords: [("n", 220), ("vk", 220), ("ly", 220), ("in", 235), ("ru", 220),
+                                                          ("he", 214)], russianPairs: [])
+        let classifier = Classifier(model: model)
+        var context = Classifier.Context()
+        let strokes = Fixture.russian.strokes(word)
+        #expect(classifier.classify(strokes, typed: Fixture.russian, other: Fixture.abc, context: context).verdict
+            == .switch(to: Fixture.abc.id), "\(word) without a number")
+        context.followsNumber = true
+        #expect(classifier.classify(strokes, typed: Fixture.russian, other: Fixture.abc, context: context).verdict
+            == .keep, "\(word) after a number")
     }
 
     /// The tail "1, " is a mark in both readings: the password shape is read by both.

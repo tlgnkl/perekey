@@ -92,14 +92,13 @@ private let ru = Fixture.russian.id
 /// key of the group `/ ? , . ; ' [ ] \` ` and their Shift forms.
 @Suite struct MarkAfterSwitchTests {
     /// Sentence marks, `, . ; :` and `!`, stay what they were typed.
-    @Test(arguments: [Fixture.russian, Fixture.russianPC])
-    func aSentenceMarkStays(layout: LayoutMap) {
-        for (typed, expected) in [("ghbdtn, ", "привет, "), ("ghbdtn. ", "привет. "), ("ghbdtn; ", "привет; "),
-                                  ("ghbdtn: ", "привет: "), ("ghbdtn! ", "привет! ")] {
-            var desk = Desk(layouts: [Fixture.abc, layout])
-            desk.type(typed)
-            #expect(desk.text == expected)
-        }
+    @Test(arguments: [Fixture.russian, Fixture.russianPC],
+          [("ghbdtn, ", "привет, "), ("ghbdtn. ", "привет. "), ("ghbdtn; ", "привет; "),
+           ("ghbdtn: ", "привет: "), ("ghbdtn! ", "привет! ")])
+    func aSentenceMarkStays(layout: LayoutMap, pair: (typed: String, expected: String)) {
+        var desk = Desk(layouts: [Fixture.abc, layout])
+        desk.type(pair.typed)
+        #expect(desk.text == pair.expected)
     }
 
     /// Every other key of the group types what the layout has on it.
@@ -110,6 +109,12 @@ private let ru = Fixture.russian.id
         (Fixture.russian, "ghbdtn[ ", "приветх "), (Fixture.russianPC, "ghbdtn] ", "приветъ "),
         (Fixture.russian, "ghbdtn` ", "привет] "), (Fixture.russianPC, "ghbdtn` ", "приветё "),
         (Fixture.russian, "ghbdtn\\ ", "приветё "), (Fixture.russianPC, "ghbdtn| ", "привет/ "),
+        // The Shift forms: " { } ~ |. Russian – PC has a Latin Ë (U+00CB) on Shift+`, as the system layout does.
+        (Fixture.russian, "ghbdtn\" ", "приветЭ "), (Fixture.russianPC, "ghbdtn\" ", "приветЭ "),
+        (Fixture.russian, "ghbdtn{ ", "приветХ "), (Fixture.russianPC, "ghbdtn{ ", "приветХ "),
+        (Fixture.russian, "ghbdtn} ", "приветЪ "), (Fixture.russianPC, "ghbdtn} ", "приветЪ "),
+        (Fixture.russian, "ghbdtn~ ", "привет[ "), (Fixture.russianPC, "ghbdtn~ ", "приветË "),
+        (Fixture.russian, "ghbdtn| ", "приветЁ "),
     ])
     func theKeyTypesWhatTheLayoutHasOnIt(layout: LayoutMap, typed: String, expected: String) {
         var desk = Desk(layouts: [Fixture.abc, layout])
@@ -127,6 +132,8 @@ private let ru = Fixture.russian.id
 
     /// The part rule does not cut where the key does not come back as "/";
     /// the token is judged whole, and its keys read as the layout types them.
+    /// Known limit, not a goal: "привет.мир" typed on Russian – PC reads the
+    /// "/" key as ".", so a path-like Russian token is not cut there.
     @Test func aSlashInsideReadsAsTheLayoutTypesIt() {
         var desk = Desk(layouts: [Fixture.abc, Fixture.russianPC])
         desk.type("ghbdtn/vbh ")

@@ -95,8 +95,10 @@ differently, what was fixed.
 
 - **A unit after a number stays as typed.** «205 шт», «445 мб» and «570 руб»
   turned into «205 in», «445 v,» and «570 he,». A Cyrillic unit of measure after
-  a number (an abbreviation without a vowel, or a word whose English reading
-  ends in a mark) is no longer switched by the short-word rule. Other short
+  a number (a word the Russian model knows as frequent, without a vowel or
+  with an English reading that ends in a mark) is no longer switched by the
+  short-word rule. English words typed on Russian keys («щк» is «or», «щт» is
+  «on») still switch; «a», «i» and «in» after a number stay as typed. Other short
   words after a number switch as before: «10 ещ 20» is still «10 to 20».
 
 - **Retyping a first word works again in TextEdit and Notes.** Right after

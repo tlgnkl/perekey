@@ -121,6 +121,49 @@ private let ru = Fixture.russian.id
         #expect(desk.text == typed)
     }
 
+    /// «руб» is "he,": its English reading ends in a mark, and the short-word rule would switch it, so the
+    /// second part of `isUnit` is reached (without it «5 руб» is «5 he,»). «га» has a vowel and no mark: it is
+    /// no unit, and stays because "ha" (rank 97) is behind «га» (146).
+    @Test(arguments: ["5 руб ", "10 га "])
+    func aFrequentWordAfterANumberStaysWhenTheEnglishReadingIsNotAhead(typed: String) {
+        var desk = Desk(current: Fixture.russian.id)
+        desk.type(typed, on: Fixture.russian)
+        #expect(desk.text == typed)
+    }
+
+    /// English function words typed on the Russian keys after a number have no vowel in the Russian reading,
+    /// but the model does not know them as Russian ("щк" is "or") or knows them as rare ("ьн" is "my"): they switch.
+    @Test(arguments: [("10 щк 20 ", "10 or 20 "), ("3 щт ", "3 on "), ("7 фь ", "7 am "), ("5 ьн ", "5 my "),
+                      ("5 тщ ", "5 no "), ("5 вщ ", "5 do "), ("5 пщ ", "5 go "), ("5 гз ", "5 up "), ("5 фт ", "5 an ")])
+    func anEnglishWordAfterANumberOnTheRussianKeysSwitches(typed: String, expected: String) {
+        var desk = Desk(current: Fixture.russian.id)
+        desk.type(typed, on: Fixture.russian)
+        #expect(desk.text == expected)
+    }
+
+    @Test(arguments: ["5 тб ", "5 мл ", "5 дн "])
+    func aRarerUnitAfterANumberStays(typed: String) {
+        var desk = Desk(current: Fixture.russian.id)
+        desk.type(typed, on: Fixture.russian)
+        #expect(desk.text == typed)
+    }
+
+    /// The tail "1, " is a mark in both readings: the password shape is read by both.
+    @Test func aPasswordWithOneDigitAndACommaStaysAsTyped() {
+        var desk = Desk()
+        desk.type("ghbdtn1, ")
+        #expect(desk.text == "ghbdtn1, ")
+        #expect(desk.appLayout == en)
+    }
+
+    /// A letter after the digits shows no password in both readings: the switch inside the word is not returned.
+    @Test func aWordWithALetterAfterTheDigitsIsNotReturned() {
+        var desk = Desk()
+        desk.type("Ghbdtn123a ")
+        #expect(desk.text == "Привет123ф ")
+        #expect(desk.appLayout == ru)
+    }
+
     @Test func aLatinLetterAfterANumberSwitchesAsBefore() {
         var desk = Desk()
         desk.type("5 d ")

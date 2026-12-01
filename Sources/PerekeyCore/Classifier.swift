@@ -745,12 +745,19 @@ public struct Classifier: Sendable {
         return reading.rank == nil ? .unknown : .rare
     }
 
-    /// A unit of measure typed in a Cyrillic layout, after a number: the abbreviation has no vowel
-    /// ("шт", "кг", "мб", "гб", "см", "мл", "дн", "г", "л"), or the other reading ends in a mark that
-    /// the typed one reads as a letter ("руб" is "he,", "мин" is "vby"). A word with a vowel and
-    /// no mark in the other reading ("ещ" is "to", "ща" is "of") is no unit.
+    /// The lowest Russian rank of a unit of measure ("тб" 107, "мг" 128); the words without a vowel that
+    /// read as English function words stand lower ("ьн" is "my" 45, "тщ" "no" 61, "фт" "an" 89) or are no
+    /// word at all ("щк" is "or", "фь" "am"). Checked on the model: no unit is under it, and no English word
+    /// but "a", "i" and "in" (Russian "ф", "ш", "шт" are frequent) is over it.
+    static let unitMinRank = 100
+
+    /// A unit of measure typed in a Cyrillic layout, after a number: a word without a vowel that the
+    /// Russian model knows as frequent ("шт", "кг", "мб", "гб", "см", "мл", "дн", "г", "л"), or a word the
+    /// model knows as frequent whose English reading ends in a mark in place of a letter ("руб" is "he,":
+    /// the short-word rule would switch it). A word with a vowel and no mark ("ещ" is "to", "ща" is "of",
+    /// "га") is no unit, and neither is a vowelless word the model does not know or knows as rare ("щк" is "or", "ьн" is "my"): those are English typed in Russian keys.
     private func isUnit(_ typed: Reading, _ other: Reading) -> Bool {
-        typed.isWord && (typed.vowels == 0 || (typed.rank != nil && other.symbols > 0))
+        typed.isWord && Int(typed.rank ?? 0) >= Self.unitMinRank && (typed.vowels == 0 || other.symbols > 0)
     }
 
     private func compare(_ typed: Reading, _ other: Reading, typed typedLayout: LayoutMap, other otherLayout: LayoutMap,

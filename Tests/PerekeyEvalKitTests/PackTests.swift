@@ -143,7 +143,7 @@ import Testing
         try SuiteFixtures.run("/usr/bin/tar", ["-xf", env.work + "/p.tar.zst", "-C", out], in: env.work)
         let root = out + "/benchtest-v1"
         let listed = try FileManager.default.subpathsOfDirectory(atPath: root).sorted()
-        #expect(listed == ["ATTRIBUTION.md", "LICENSE", "README.md", "cases", "cases/t.suite.jsonl", "pack.json"])
+        #expect(listed == ["ATTRIBUTION.md", "LICENSE", "NOTICES.md", "README.md", "cases", "cases/t.suite.jsonl", "pack.json"])
         let license = try String(contentsOfFile: root + "/LICENSE", encoding: .utf8)
         #expect(license.hasPrefix("Attribution-ShareAlike 4.0 International"))
         let readme = try String(contentsOfFile: root + "/README.md", encoding: .utf8)
@@ -152,6 +152,9 @@ import Testing
         let attribution = try String(contentsOfFile: root + "/ATTRIBUTION.md", encoding: .utf8)
         #expect(attribution.contains("Tatoeba"))
         #expect(attribution.contains("tatoeba.org/sentences/show"))
+        #expect(attribution.contains("What each license asks and where the pack does it"))
+        let notices = try String(contentsOfFile: root + "/NOTICES.md", encoding: .utf8)
+        #expect(notices.contains("Alexander I. Lebedev") && notices.contains("Kevin Atkinson"))
         // The cases are the cases `cases build` writes, and they pass the check.
         let text = try String(contentsOfFile: root + "/cases/t.suite.jsonl", encoding: .utf8)
         let items = try CaseCodec.read(text, file: "t.suite.jsonl")
@@ -230,6 +233,24 @@ import Testing
         }
         #expect(PackSource.tatoeba.license.contains("CC BY 2.0 FR"))
         #expect(PackSource.stackExchange.license.contains("CC BY-SA"))
+    }
+
+    @Test func everySourceOfThePackSaysWhatItAsksAndWhereThePackDoesIt() throws {
+        let notices = try String(contentsOfFile: Repo.path("eval/pack/NOTICES.md"), encoding: .utf8)
+        for source in PackSource.allCases {
+            #expect(!source.requirement.isEmpty && !source.fulfilledIn.isEmpty, "\(source)")
+        }
+        // The notices that the licenses of the word lists ask to keep.
+        for text in ["Copyright (c) 1997-2008, Alexander I. Lebedev", "Copyright 2000-2026 by Kevin Atkinson",
+                     "OpenSubtitles", "SUBTLEX", "Google Books"] {
+            #expect(notices.contains(text), "\(text)")
+        }
+    }
+
+    @Test func noSourceOfTheCodeSuiteIsInThePack() {
+        // class.code is Apache-2.0, MIT and PostgreSQL License code: it is out by rule, with the reason.
+        #expect(PackPolicy.standard.excluded["class.code"] != nil)
+        #expect(!PackPolicy.standard.entries.contains { $0.suite == "class.code" })
     }
 
     @Test func theLicenseFileOfThePackIsTheCreativeCommonsText() throws {

@@ -224,6 +224,13 @@ Alfred и «Быстрых команд»:
   bsdiff Колина Персиваля, sais-lite Юты Мори, Ed25519 Орсона Питерса и
   SUSignatureVerifier Марка Хэмлина; условия — в файле LICENSE Sparkle.
 
+## Пакет случаев для замера переключателей
+
+Любой переключатель раскладки можно мерить на одних и тех же случаях набора:
+[layoutbench-v1-e1.tar.zst](https://github.com/tlgnkl/perekey/releases/download/layoutbench-v1/layoutbench-v1-e1.tar.zst)
+(37 221 случай, текст каждого — под лицензией своего источника). Хэши и порядок работы —
+[docs/layoutbench-release.md](docs/layoutbench-release.md), стенд — [docs/eval.md](docs/eval.md).
+
 ## Участие
 
 Сборка из исходников — в [README](README.md#build-from-source) и

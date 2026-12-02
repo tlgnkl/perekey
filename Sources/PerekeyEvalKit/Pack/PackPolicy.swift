@@ -14,7 +14,7 @@ enum PackSource: String, CaseIterable, Sendable {
         case .wikipediaMisspellings: "Wikipedia: Lists of common misspellings / For machines (English)"
         case .geonames: "GeoNames cities15000"
         case .wikidata: "Wikidata given names"
-        case .tldr: "tldr-pages 2.3 (English)"
+        case .tldr: "tldr-pages, English pages (commit c525fa04 of 2026-11-11)"
         case .wordLists: "Word frequencies and spelling dictionaries (wordfreq, Hunspell ru_RU, SCOWL en_US-large)"
         }
     }
@@ -57,6 +57,32 @@ enum PackSource: String, CaseIterable, Sendable {
         }
     }
 
+    /// What the license asks of whoever passes the text on.
+    var requirement: String {
+        switch self {
+        case .tatoeba: "Credit the authors, link the license, say what was changed (CC BY 2.0 FR); CC0 sentences ask nothing"
+        case .stackExchange: "Credit the author of each post with a link, link the license, say what was changed, keep the text of a post under its own license (CC BY-SA)"
+        case .wikipediaMisspellings: "Credit the editors, link the license, keep the list under CC BY-SA 4.0 (ShareAlike)"
+        case .geonames: "Credit GeoNames, link the license (CC BY 4.0)"
+        case .wikidata: "Nothing (CC0 1.0)"
+        case .tldr: "Credit tldr-pages contributors, link the license (CC BY 4.0)"
+        case .wordLists: "Keep the copyright notices and the conditions (Hunspell ru_RU, SCOWL), credit the sources of wordfreq, keep its data under CC BY-SA 4.0"
+        }
+    }
+
+    /// Where the pack does what the license asks.
+    var fulfilledIn: String {
+        switch self {
+        case .tatoeba: "`ATTRIBUTION.md`; `meta.ref` of a case leads to the page of its author"
+        case .stackExchange: "`attribution-se.tsv` (post, link, author, license); `ATTRIBUTION.md`"
+        case .wikipediaMisspellings: "`ATTRIBUTION.md`; the words stay in the file of the case under the license of the list"
+        case .geonames: "`ATTRIBUTION.md`, `NOTICES.md`"
+        case .wikidata: "`ATTRIBUTION.md`"
+        case .tldr: "`ATTRIBUTION.md`, `NOTICES.md`; only command names, options and paths are kept, not the descriptions"
+        case .wordLists: "`NOTICES.md` (the notices in full), `ATTRIBUTION.md`"
+        }
+    }
+
     /// What the pack does with the source and how a reader finds the authors.
     var attribution: String {
         switch self {
@@ -69,7 +95,8 @@ enum PackSource: String, CaseIterable, Sendable {
                 + "`russian.stackexchange.com` and `ukrainian.stackexchange.com` (data dump of April 2024 on archive.org). "
                 + "A case names its post in `meta.ref` as `post:<Id>#<n>` (the n-th sentence of the post) and `meta.source` "
                 + "(the site). `attribution-se.tsv` has a row for every post the cases name: the post, its type, the site, "
-                + "the link `https://<site>/q/<Id>` (a question) or `https://<site>/a/<Id>` (an answer), the author and "
+                + "the link `https://<site>/q/<Id>` (a question) or `https://<site>/a/<Id>` (an answer), the author (`user:<n>` "
+                + "is the profile `https://<site>/users/<n>`) and "
                 + "the license of the post. The code blocks of the posts are cut out. The text of a case keeps the license "
                 + "of its post (CC BY-SA 2.5, 3.0 or 4.0): the license of a post is the one the dump gives it "
                 + "(`ContentLicense`) and, for a post the dump gives none, the one Stack Exchange assigns by the date of the "

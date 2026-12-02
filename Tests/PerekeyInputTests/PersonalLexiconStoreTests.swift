@@ -920,8 +920,8 @@ struct PersonalLexiconActivationTests {
         #expect(file.load(key: stored).entries.count == 1, "the file opens with the key in the Keychain")
     }
 
-    /// «Стереть» while the key is fetched: the fetch's key is dropped and deleted after it, nothing is left.
-    @Test func anEraseDuringTheFetchLeavesNeitherKeyNorFileAndTheRetryStartsAgain() async throws {
+    /// «Стереть» while the key is fetched: the fetch's key is dropped and deleted after it, a new one is made.
+    @Test func anEraseDuringTheFetchLeavesNoFileAndTheLexiconComesOnUnderANewKey() async throws {
         let directory = folder()
         defer { try? FileManager.default.removeItem(at: directory) }
         let file = PersonalLexiconFile(url: directory.appending(path: "lexicon.json"))
@@ -943,18 +943,59 @@ struct PersonalLexiconActivationTests {
         keys.open()
         await waitUntil("the fetch is answered") { keys.passed }
         await store.activationSettled()
-        #expect(try inner.load() == nil, "no key in the Keychain")
         #expect(!file.exists, "no file")
-        #expect(!store.isActive)
-        #expect(store.lexicon == .off)
-        #expect(!store.hasStored && !store.eraseFailed)
-
-        store.retryActivation()
-        await store.activationSettled()
-        #expect(store.isActive, "the switch is on: the pane or the app's activation turns it on again")
+        #expect(store.isActive, "the switch is on: the lexicon comes on again under a new key, with no wait for the app's activation")
         let fresh = try #require(try inner.load())
         #expect(fresh != old)
         #expect(store.lexicon.key == fresh)
+        #expect(!file.exists && !store.eraseFailed)
+    }
+
+    /// «Стереть» while the first key is made: the made key goes, a new one is made after the delete.
+    @Test func anEraseDuringACreateInFlightLeavesOneNewKey() async throws {
+        let keys = GatedKeys(hold: .create)
+        defer { keys.open() }
+        let store = PersonalLexiconStore(file: nil, keys: keys, today: { 20_000 })
+        store.setEnabled(true)
+        await waitUntil("the create reached the Keychain") { keys.arrived }
+        store.erase()
+        keys.open()
+        await waitUntil("the create is answered") { keys.passed }
+        await store.activationSettled()
+        #expect(store.isActive)
+        let fresh = try #require(try keys.inner.load())
+        #expect(store.lexicon.key == fresh)
+        #expect(keys.inner.created == 2 && keys.inner.deleted == 1, "the first key was deleted, the second is the one in use")
+    }
+
+    /// A switch turned on in the window of an erase is not lost, and the store is never active without a key.
+    @Test func aSwitchOnInTheWindowOfAnEraseStartsAFetchOfItsOwn() async throws {
+        let keys = MemoryLexiconKeyStore(callsMayBlock: true)
+        let store = PersonalLexiconStore(file: nil, keys: keys, today: { 20_000 })
+        store.setEnabled(true)
+        await store.activationSettled()
+        store.erase()
+        #expect(!store.isActive, "no key: not active")
+        store.setEnabled(true)
+        await store.activationSettled()
+        #expect(store.isActive)
+        let fresh = try #require(try keys.load())
+        #expect(store.lexicon.key == fresh)
+    }
+
+    /// A profile that forbids the lexicon while the first key is fetched leaves no key behind.
+    @Test func aProfileDuringTheFirstFetchLeavesNoKey() async throws {
+        let keys = GatedKeys(hold: .load)
+        defer { keys.open() }
+        let store = PersonalLexiconStore(file: nil, keys: keys, today: { 20_000 })
+        store.setEnabled(true)
+        await waitUntil("the fetch reached the Keychain") { keys.arrived }
+        store.setEnabled(true, allowed: false)
+        keys.open()
+        await waitUntil("the fetch is answered") { keys.passed }
+        await store.activationSettled()
+        #expect(try keys.inner.load() == nil, "the key made by the fetch is deleted")
+        #expect(!store.isActive && store.unavailable == .managed)
     }
 
     /// «Стереть» with the lexicon on: the old key is deleted and a new one made, one after the other, in the queue.

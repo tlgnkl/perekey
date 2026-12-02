@@ -254,6 +254,8 @@ public final class PersonalLexiconStore {
     /// that forbids the lexicon: then nothing is read or kept, nothing is
     /// written, and what an earlier run left on disk and in the Keychain goes.
     public func setEnabled(_ wanted: Bool, allowed: Bool = true) {
+        // A first load under way may still make a key: the delete is queued behind it.
+        let fetching = pendingActivation != nil
         cancelPendingActivation()
         self.wanted = wanted
         permitted = allowed
@@ -263,7 +265,7 @@ public final class PersonalLexiconStore {
             // Only for something stored: a profile that forbids the lexicon
             // asks the Keychain for nothing on a Mac that never had it.
             // (A key made and never followed by a file, by an earlier run, stays: it hides nothing.)
-            if hasStored { eraseStorage() }
+            if hasStored || fetching { eraseStorage() }
             deactivate(unavailable: wanted ? .managed : nil)
             return
         }
@@ -566,12 +568,17 @@ public final class PersonalLexiconStore {
     /// in the key's queue (`enqueueKeys`); until the new key arrives the old
     /// one is gone from memory, so nothing is written or counted under it.
     public func erase() {
+        let wasActive = isActive
+        // A fetch under way is dropped, but the lexicon was to come on: it comes on again under a new key.
+        let wasPending = pendingActivation != nil
         cancelPendingActivation()
         dropHeldBackWrite()
         model.erase()
         wordCount = 0
         let blocking = keys.callsMayBlock && !sessionOnly
-        if blocking, isActive {
+        if blocking, wasActive {
+            // Not an active store without a key: a switch turned on in this window starts a fetch of its own.
+            isActive = false
             key = nil
             if lexicon.isOn {
                 lexicon = .off
@@ -579,13 +586,13 @@ public final class PersonalLexiconStore {
             }
         }
         eraseStorage()
-        guard isActive else { return }
-        if sessionOnly {
-            publish()
+        if blocking, wasActive || wasPending {
+            if wanted, permitted { activate(fresh: true) }
             return
         }
-        if blocking {
-            activate(fresh: true)
+        guard wasActive else { return }
+        if sessionOnly {
+            publish()
             return
         }
         do {

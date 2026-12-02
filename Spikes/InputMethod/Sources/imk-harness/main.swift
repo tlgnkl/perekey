@@ -193,6 +193,18 @@ final class Harness: NSObject, NSSearchFieldDelegate, WKScriptMessageHandler {
                 try? await Task.sleep(for: .milliseconds(100))
             }
         }
+        // Another app in front keeps a background app from taking the keys: ask again, then ask System Events.
+        for attempt in 0..<40 where !NSApp.isActive || !window.isKeyWindow {
+            NSApp.activate(ignoringOtherApps: true)
+            window.makeKeyAndOrderFront(nil)
+            if attempt == 5 {
+                let task = Process()
+                task.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+                task.arguments = ["-e", "tell application \"System Events\" to set frontmost of (first process whose unix id is \(ProcessInfo.processInfo.processIdentifier)) to true"]
+                try? task.run()
+            }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
         focus()
         guard let layouts = LayoutReader.enabledLayouts().first(where: { $0.language == "en" })
             .flatMap({ latin in LayoutReader.enabledLayouts().first(where: { $0.language == "ru" }).map { (latin, $0) } })
@@ -214,7 +226,8 @@ final class Harness: NSObject, NSSearchFieldDelegate, WKScriptMessageHandler {
             context?.selectedKeyboardInputSource = mode
             context?.activate()
             report(sources: context)
-            guard context?.selectedKeyboardInputSource == mode else {
+            // With real key events the system's selected source decides, not the context.
+            guard context?.selectedKeyboardInputSource == mode || ProcessInfo.processInfo.environment["HARNESS_POST"] != nil else {
                 say("result", "the text input context did not take \(mode)")
                 return
             }
@@ -243,8 +256,19 @@ final class Harness: NSObject, NSSearchFieldDelegate, WKScriptMessageHandler {
             if let probe {
                 press(stroke, probe)
             } else {
-                if let down = keyEvent(stroke, down: true, layout: latin) { responder?.keyDown(with: down) }
-                if let up = keyEvent(stroke, down: false, layout: latin) { responder?.keyUp(with: up) }
+                if ProcessInfo.processInfo.environment["HARNESS_POST"] != nil {
+                    // Real key events through the window server: the only way to reach the input method process.
+                    guard NSApp.isActive else { say("aborted", "the harness lost the focus at key \(index)"); return }
+                    for down in [true, false] {
+                        let event = CGEvent(keyboardEventSource: CGEventSource(stateID: .combinedSessionState),
+                                            virtualKey: CGKeyCode(stroke.keyCode), keyDown: down)
+                        event?.flags = stroke.modifiers.contains(.shift) ? .maskShift : []
+                        event?.post(tap: .cghidEventTap)
+                    }
+                } else {
+                    if let down = keyEvent(stroke, down: true, layout: latin) { responder?.keyDown(with: down) }
+                    if let up = keyEvent(stroke, down: false, layout: latin) { responder?.keyUp(with: up) }
+                }
             }
             let due = start + Double(index + 1) * interval
             let wait = due - ProcessInfo.processInfo.systemUptime

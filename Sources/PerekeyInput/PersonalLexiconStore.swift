@@ -326,29 +326,64 @@ public final class PersonalLexiconStore {
     /// calls this when it is activated and when the pane opens. It does
     /// nothing unless the user asked, no profile forbids it and the Keychain
     /// was the reason.
+    /// An erase during a key fetch leaves the lexicon off with no reason
+    /// (`erase`): this turns it on again under a new key, as the switch says.
     public func retryActivation() {
-        guard wanted, permitted, !isActive, unavailable == .keychain else { return }
+        guard wanted, permitted, !isActive, pendingActivation == nil, unavailable != .managed else { return }
         activate()
     }
 
-    /// The key is being fetched off the main thread.
+    // MARK: - The key's queue
+
+    /// The key fetch under way, if any: its result is taken while `activationToken` is the one it started with.
     @ObservationIgnored private var pendingActivation: Task<Void, Never>?
     @ObservationIgnored private var activationToken = 0
+    /// The last call to the key store that may block, queued: the next one waits for it. So the calls
+    /// (load, create, delete) run one at a time, in the order they were asked, and a request that came
+    /// later sees what the earlier ones left in the Keychain. Two fetches never both find no key and both
+    /// make one; a delete never runs beside a create. The token only drops a result nobody wants any more.
+    @ObservationIgnored private var keyWork: Task<Void, Never>?
+    /// Where those calls run: off the main thread, and off the shared pool, which a Keychain that waits must not hold.
+    @ObservationIgnored private let keyQueue = DispatchQueue(label: "app.perekey.lexicon.keys")
 
-    /// Waits for the key fetch that is under way, if any (tests).
+    /// Waits until every queued call to the key store is done and its result is taken (tests).
     func activationSettled() async {
-        await pendingActivation?.value
+        while let tail = keyWork {
+            await tail.value
+            if keyWork == tail { break }
+        }
     }
 
-    /// A key that arrives after the switch went off, or after a profile or a
-    /// new switch, is dropped: only the latest request counts.
+    /// A key that arrives after the switch went off, or after a profile, an
+    /// erase or a new switch, is dropped: only the latest request counts.
     private func cancelPendingActivation() {
         activationToken += 1
-        pendingActivation?.cancel()
         pendingActivation = nil
     }
 
-    private func activate() {
+    /// Queues `call` behind the calls asked before it. `finish` takes its result on the main thread,
+    /// before the next call starts. `skip` is asked on the main thread just before the call: true leaves it out.
+    @discardableResult
+    private func enqueueKeys<T: Sendable>(_ call: @escaping @Sendable (any LexiconKeyStore) -> T,
+                                          skip: @escaping @MainActor (PersonalLexiconStore) -> Bool = { _ in false },
+                                          finish: @escaping @MainActor (PersonalLexiconStore, T) -> Void) -> Task<Void, Never>
+    {
+        let previous = keyWork
+        let keys = keys
+        let queue = keyQueue
+        let task = Task { @MainActor [weak self] in
+            await previous?.value
+            guard let self, !skip(self) else { return }
+            let result = await withCheckedContinuation { continuation in
+                queue.async { continuation.resume(returning: call(keys)) }
+            }
+            finish(self, result)
+        }
+        keyWork = task
+        return task
+    }
+
+    private func activate(fresh: Bool = false) {
         if sessionOnly {
             guard let session = try? LexiconKeyGenerator.make() else {
                 return deactivate(unavailable: .keychain)
@@ -360,20 +395,23 @@ public final class PersonalLexiconStore {
             return
         }
         guard keys.callsMayBlock else {
-            adopt(Result { try keys.load() ?? keys.create() })
+            adopt(Result { try fresh ? keys.create() : keys.load() ?? keys.create() })
             return
         }
         // The Keychain may wait (a locked keychain, a slow securityd): not on the main thread.
         // Until the answer the lexicon is off, as when it was unavailable.
         guard pendingActivation == nil else { return }
-        let keys = keys
         let token = activationToken
-        pendingActivation = Task { @MainActor [weak self] in
-            let result = await Task.detached { Result { try keys.load() ?? keys.create() } }.value
-            guard let self, token == activationToken else { return }
-            pendingActivation = nil
-            adopt(result)
-        }
+        pendingActivation = enqueueKeys({ keys in
+            Result { try fresh ? keys.create() : keys.load() ?? keys.create() }
+        }, skip: { store in
+            // Dropped before its turn came: it asks the Keychain for nothing.
+            token != store.activationToken
+        }, finish: { store, result in
+            guard token == store.activationToken else { return }
+            store.pendingActivation = nil
+            store.adopt(result)
+        })
     }
 
     private func adopt(_ result: Result<PersonalKey, any Error>) {
@@ -521,14 +559,33 @@ public final class PersonalLexiconStore {
     /// «Стереть»: deletes the file and the key and starts a new generation,
     /// so the batches counted before are dropped. With the lexicon on it
     /// goes on empty under a new key.
+    ///
+    /// A key fetch under way is dropped: the lexicon stays off, and nothing of
+    /// it is left (`retryActivation` turns it on again under a new key). With
+    /// a key store that may block, the key is deleted, and the new one made,
+    /// in the key's queue (`enqueueKeys`); until the new key arrives the old
+    /// one is gone from memory, so nothing is written or counted under it.
     public func erase() {
+        cancelPendingActivation()
         dropHeldBackWrite()
         model.erase()
         wordCount = 0
+        let blocking = keys.callsMayBlock && !sessionOnly
+        if blocking, isActive {
+            key = nil
+            if lexicon.isOn {
+                lexicon = .off
+                onLexiconChanged?(.off)
+            }
+        }
         eraseStorage()
         guard isActive else { return }
         if sessionOnly {
             publish()
+            return
+        }
+        if blocking {
+            activate(fresh: true)
             return
         }
         do {
@@ -545,21 +602,32 @@ public final class PersonalLexiconStore {
 
     /// Removes the file and the key, with no condition: a key without a file
     /// is stored too. What is left is told by `hasStored` and `eraseFailed`.
+    /// The file goes at once; the key, with a key store that may block, in the key's queue, after the
+    /// calls asked before (a fetch under way may still make one: the delete comes after it).
     private func eraseStorage() {
         guard !sessionOnly else { return }
-        var fileFailed = false
-        var keyFailed = false
-        do { try file?.remove() } catch {
-            fileFailed = true
+        do {
+            try file?.remove()
+            fileLeft = false
+        } catch {
+            fileLeft = true
             log.error("The file of the personal lexicon is not removed: \(error.localizedDescription, privacy: .private)")
         }
-        do { try keys.delete() } catch {
-            keyFailed = true
-            log.error("The key of the personal lexicon is not removed: \(String(describing: error), privacy: .private)")
+        guard keys.callsMayBlock else {
+            keyDeleted(Result { try keys.delete() })
+            return
         }
-        fileLeft = fileFailed
-        keyLeft = keyFailed
-        hasStored = keyFailed || file?.exists == true
+        enqueueKeys({ keys in Result { try keys.delete() } }, finish: { store, result in store.keyDeleted(result) })
+    }
+
+    private func keyDeleted(_ result: Result<Void, any Error>) {
+        if case let .failure(error) = result {
+            log.error("The key of the personal lexicon is not removed: \(String(describing: error), privacy: .private)")
+            keyLeft = true
+        } else {
+            keyLeft = false
+        }
+        hasStored = keyLeft || file?.exists == true
     }
 
     // MARK: - The snapshot

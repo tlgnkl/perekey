@@ -147,7 +147,7 @@ private final class Worker: @unchecked Sendable {
     func activate(_ target: App?) {
         let switched = target != app
         app = target
-        log.info("Focus: activate \(target?.bundleID ?? "none", privacy: .public) switched=\(switched, privacy: .public) observer=\(self.observer != nil, privacy: .public)")
+        log.debug("Focus: activate \(target?.bundleID ?? "none", privacy: .public) switched=\(switched, privacy: .public) observer=\(self.observer != nil, privacy: .public)")
         if !switched { tracker.refreshed() }
         guard let target else {
             detach()
@@ -262,7 +262,7 @@ private final class Worker: @unchecked Sendable {
         if status == .success, let value, CFGetTypeID(value) == AXUIElementGetTypeID() {
             let element = unsafeDowncast(value, to: AXUIElement.self)
             let read = focus(of: element)
-            log.info("Focus: read element, known=\(read.isKnown, privacy: .public) secure=\(read.isSecureField, privacy: .public)")
+            log.debug("Focus: read element, known=\(read.isKnown, privacy: .public) secure=\(read.isSecureField, privacy: .public)")
             apply(tracker.read(Element(element: element), focus: read, at: now))
         } else {
             log.info("Focus: read failed, AX error \(status.rawValue, privacy: .public)")
@@ -277,7 +277,7 @@ private final class Worker: @unchecked Sendable {
         // or the first one after a switch, is not (`FocusTracker`).
         let notified = focus(of: element)
         let before = tracker.lastPublished
-        log.info("Focus: notification, known=\(notified.isKnown, privacy: .public) secure=\(notified.isSecureField, privacy: .public), published before: known=\(before?.isKnown ?? false, privacy: .public) secure=\(before?.isSecureField ?? false, privacy: .public)")
+        log.debug("Focus: notification, known=\(notified.isKnown, privacy: .public) secure=\(notified.isSecureField, privacy: .public), published before: known=\(before?.isKnown ?? false, privacy: .public) secure=\(before?.isSecureField ?? false, privacy: .public)")
         apply(tracker.notified(Element(element: element), focus: notified, at: Self.now))
         // The notification can start the caret retries (or end them): the timer
         // follows the tracker, not the schedule from before it.
@@ -293,8 +293,8 @@ private final class Worker: @unchecked Sendable {
     /// may follow: read the focus now and again while the page settles.
     private func windowChanged() {
         log.info("Focus: window changed in \(self.app?.bundleID ?? "?", privacy: .public)")
-        tracker.windowChanged(at: Self.now)
-        readFocusedElement()
+        // The second notification of one window change reads nothing again.
+        if tracker.windowChanged(at: Self.now) { readFocusedElement() }
     }
 
     private func scheduleRetry(after delay: Double) {
@@ -328,7 +328,7 @@ private final class Worker: @unchecked Sendable {
 
     private func send(_ publication: FocusTracker<Element>.Publication?) {
         guard let publication else { return }
-        log.info("Focus: published known=\(publication.focus.isKnown, privacy: .public) secure=\(publication.focus.isSecureField, privacy: .public) change=\(String(describing: publication.change), privacy: .public)")
+        log.debug("Focus: published known=\(publication.focus.isKnown, privacy: .public) secure=\(publication.focus.isSecureField, privacy: .public) change=\(String(describing: publication.change), privacy: .public)")
         publish(publication.focus, publication.change)
     }
 

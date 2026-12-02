@@ -308,11 +308,11 @@
 "After a space Perekey fixes a word typed in the wrong layout. Backspace undoes it." = "After a space Perekey fixes a word typed in the wrong layout. Backspace undoes it.";
 "Private" = "Private";
 "Nothing you type is sent anywhere. The code is open under GPL-3.0." = "Nothing you type is sent anywhere. The code is open under GPL-3.0.";
-"Typed text is never saved. On this Mac stay your settings, the lists in Settings → Words and, if you allow it, counts without words." = "Typed text is never saved. On this Mac stay your settings, the lists in Settings → Words and, if you allow it, counts without words.";
+"Typed text is never saved. On this Mac stay your settings, the lists in Settings → Words, counts without words if you allow it and, as “My words” is on, keyed fingerprints of the words you type, with counts, never the words. Turn it off in Settings → Privacy." = "Typed text is never saved. On this Mac stay your settings, the lists in Settings → Words, counts without words if you allow it and, as “My words” is on, keyed fingerprints of the words you type, with counts, never the words. Turn it off in Settings → Privacy.";
 "Switch Perekey on" = "Switch Perekey on";
 "If it is missing, drag the icon into the list." = "If it is missing, drag the icon into the list.";
 "Perekey reads keys only to find the end of a word and to see your shortcuts." = "Perekey reads keys only to find the end of a word and to see your shortcuts.";
-"The current word stays in memory. It is never saved or sent." = "The current word stays in memory. It is never saved or sent.";
+"The current word stays in memory. It is never sent. Of words you type only a keyed fingerprint and a count are saved." = "The current word stays in memory. It is never sent. Of words you type only a keyed fingerprint and a count are saved.";
 "Password fields are left alone." = "Password fields are left alone.";
 "Not allowed yet" = "Not allowed yet";
 "Perekey is still off in the list. Switch it on; this window notices by itself." = "Perekey is still off in the list. Switch it on; this window notices by itself.";
@@ -363,7 +363,7 @@
 "Forget the word" = "Forget the word";
 "My words" = "My words";
 "Learn the words I often type" = "Learn the words I often type";
-"Perekey remembers words you type again and again, like names and terms, so it stops switching and fixing them. It keeps a keyed fingerprint of each word, not the word. The key is in your keychain, and the words cannot be read from the file." = "Perekey remembers words you type again and again, like names and terms, so it stops switching and fixing them. It keeps a keyed fingerprint of each word, not the word. The key is in your keychain, and the words cannot be read from the file.";
+"Perekey remembers words you type again and again, like names and terms, so it stops switching and fixing them. Of the words you type it keeps a keyed fingerprint and a count, up to 20,000 words waiting for 60 days each, never the word itself; the key is in your keychain. A word counts after you type it 5 times on 3 different days. This is on until you turn it off. “Erase my words” deletes what was kept." = "Perekey remembers words you type again and again, like names and terms, so it stops switching and fixing them. Of the words you type it keeps a keyed fingerprint and a count, up to 20,000 words waiting for 60 days each, never the word itself; the key is in your keychain. A word counts after you type it 5 times on 3 different days. This is on until you turn it off. “Erase my words” deletes what was kept.";
 "Managed by your organization. “My words” is off." = "Managed by your organization. “My words” is off.";
 "The keychain does not give Perekey its key, so “My words” stays off. Perekey keeps no spare key in a file." = "The keychain does not give Perekey its key, so “My words” stays off. Perekey keeps no spare key in a file.";
 "Remembered words" = "Remembered words";

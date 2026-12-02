@@ -145,3 +145,61 @@ struct KeychainLexiconKeyStoreTests {
         }
     }
 }
+
+/// The Keychain layer answers what the real one cannot be made to answer in a test: a locked
+/// keychain, an item of another signature. No window may open, so every query says so.
+struct KeychainLexiconKeyStoreStatusTests {
+    /// Records every query and answers one status.
+    private final class Recorder: @unchecked Sendable {
+        private let lock = NSLock()
+        private var seen: [[String: Any]] = []
+        var queries: [[String: Any]] { lock.withLock { seen } }
+        func note(_ query: CFDictionary) { lock.withLock { seen.append(query as? [String: Any] ?? [:]) } }
+    }
+
+    private static func store(answering status: OSStatus, recorder: Recorder = Recorder()) -> KeychainLexiconKeyStore {
+        KeychainLexiconKeyStore(service: "app.perekey.tests.status", calls: KeychainCalls(
+            copyMatching: { query, _ in recorder.note(query); return status },
+            add: { recorder.note($0); return status },
+            delete: { recorder.note($0); return status }))
+    }
+
+    @Test(arguments: [errSecInteractionNotAllowed, errSecAuthFailed, errSecUserCanceled, errSecNotAvailable])
+    func aRefusalIsAFailureNotAKey(status: OSStatus) {
+        let store = Self.store(answering: status)
+        #expect(throws: LexiconKeyFailure.status(status)) { try store.load() }
+        #expect(throws: LexiconKeyFailure.status(status)) { try store.delete() }
+    }
+
+    @Test(arguments: [errSecInteractionNotAllowed, errSecAuthFailed])
+    func aKeyOfAnotherSignatureMakesNoKey(status: OSStatus) {
+        // Reading is refused, so `create` is never reached by the store (`load() ?? create()` throws first);
+        // and a create that meets the same item fails on its delete, with no replacement made.
+        let store = Self.store(answering: status)
+        #expect(throws: LexiconKeyFailure.status(status)) { try store.create() }
+    }
+
+    @Test func noItemIsNoKeyAndNoFailure() throws {
+        let store = Self.store(answering: errSecItemNotFound)
+        #expect(try store.load() == nil)
+        try store.delete()
+    }
+
+    @Test func everyQueryForbidsAWindow() throws {
+        let recorder = Recorder()
+        let store = Self.store(answering: errSecSuccess, recorder: recorder)
+        _ = try? store.load()
+        _ = try? store.create()
+        try store.delete()
+        let queries = recorder.queries
+        #expect(queries.count >= 4)
+        for query in queries {
+            #expect(query[kSecUseAuthenticationUI as String] as? String == kSecUseAuthenticationUIFail as String)
+        }
+    }
+
+    @Test func theStoreAsksToBeCalledOffTheMainThread() {
+        #expect(KeychainLexiconKeyStore().callsMayBlock)
+        #expect(!MemoryLexiconKeyStore().callsMayBlock)
+    }
+}

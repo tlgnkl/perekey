@@ -173,7 +173,7 @@ private struct WelcomeStep: View {
                      text: "Nothing you type is sent anywhere. The code is open under GPL-3.0.")
             }
             .fixedSize(horizontal: false, vertical: true)
-            Text("Typed text is never saved. On this Mac stay your settings, the lists in Settings → Words and, if you allow it, counts without words.")
+            Text("Typed text is never saved. On this Mac stay your settings, the lists in Settings → Words, counts without words if you allow it and, as “My words” is on, keyed fingerprints of the words you type, with counts, never the words. Turn it off in Settings → Privacy.")
                 .font(PK.Font.caption)
                 .foregroundStyle(Color.pkInk2)
                 .fixedSize(horizontal: false, vertical: true)
@@ -258,7 +258,7 @@ private struct AccessStep: View {
 
             VStack(alignment: .leading, spacing: 7) {
                 Promise(symbol: "eye.slash.fill", text: "Perekey reads keys only to find the end of a word and to see your shortcuts.")
-                Promise(symbol: "memorychip.fill", text: "The current word stays in memory. It is never saved or sent.")
+                Promise(symbol: "memorychip.fill", text: "The current word stays in memory. It is never sent. Of words you type only a keyed fingerprint and a count are saved.")
                 Promise(symbol: "lock.fill", text: "Password fields are left alone.")
             }
             .padding(.top, 14)

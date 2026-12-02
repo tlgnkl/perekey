@@ -92,8 +92,9 @@ comes with a `.sha256` file:
 - **Transcripts and call recording.** Turn an audio or video file into text
   with timestamps and speakers, or record a call (your microphone and the
   sound of an app, as two tracks). See "Transcripts and calls" below.
-- **Private.** Typed text is never saved: it lives in memory only. If you turn
-  on "My words", Perekey keeps keyed fingerprints of the words you type often,
+- **Private.** Typed text is never saved: it lives in memory only. With "My words"
+  (on by default, Settings → Privacy), Perekey keeps keyed fingerprints of the
+  words you type, with counts (a word counts after 5 times on 3 different days),
   and the key is in your keychain, so the words cannot be read from the file.
   Speech models run on your Mac. The
   network is used to check for updates, and for what you start yourself:
@@ -169,8 +170,8 @@ first launch after the update asks first.
 
 ## What is stored
 
-Typed text is never saved: the word you are typing lives in memory. If you turn
-on "My words", Perekey also keeps keyed fingerprints of the words you type
+Typed text is never saved: the word you are typing lives in memory. With
+"My words" on (it is on by default; turn it off in Settings → Privacy), Perekey also keeps keyed fingerprints of the words you type
 often (below); it never keeps the words. Perekey keeps up to five files in
 `~/Library/Application Support/Perekey/`:
 
@@ -185,8 +186,9 @@ often (below); it never keeps the words. Perekey keeps up to five files in
 - `learning-journal.json`: the last 500 undos and answers about learning a
   word, to tune when Perekey asks: how you undid, what you typed next (as a
   kind: space, punctuation), the app ID and the time. No words.
-- `lexicon.json`: only with "My words" on (Settings → Privacy; off by
-  default). For each word you keep typing: a keyed fingerprint (SipHash-2-4, 64
+- `lexicon.json`: only with "My words" on (Settings → Privacy; on by
+  default, so it appears once you have typed a word again and again; a person
+  who turned it off keeps it off). For each word you keep typing: a keyed fingerprint (SipHash-2-4, 64
   bits, in hex), the language code, how many times and on how many days you
   typed it and the day of the last time; for a word Perekey has taken, also the
   fingerprints of its first three and four letters. No words, no lengths, no
@@ -198,7 +200,7 @@ often (below); it never keeps the words. Perekey keeps up to five files in
   app (not in terminals and editors, not in password fields). "Erase my words"
   deletes the file and the key. Someone who has both the file and the key (a
   process running as you, with the Keychain open) can test guessed words
-  against it; that is why it is off until you turn it on.
+  against it; that is why you can turn it off and erase it.
 
 Settings → Privacy erases the counts and the words.
 

@@ -308,11 +308,11 @@
 "After a space Perekey fixes a word typed in the wrong layout. Backspace undoes it." = "После пробела Perekey исправляет слово, набранное не в той раскладке. Backspace отменяет.";
 "Private" = "Приватно";
 "Nothing you type is sent anywhere. The code is open under GPL-3.0." = "Набранное никуда не отправляется. Код открыт под GPL-3.0.";
-"Typed text is never saved. On this Mac stay your settings, the lists in Settings → Words and, if you allow it, counts without words." = "Набранный текст не сохраняется. На этом Mac остаются настройки, списки из «Настройки → Слова» и, если вы разрешите, счётчики без слов.";
+"Typed text is never saved. On this Mac stay your settings, the lists in Settings → Words, counts without words if you allow it and, as “My words” is on, keyed fingerprints of the words you type, with counts, never the words. Turn it off in Settings → Privacy." = "Набранный текст не сохраняется. На этом Mac остаются настройки, списки из «Настройки → Слова», счётчики без слов, если вы разрешите, и, пока включены «Мои слова», ключевые отпечатки набираемых вами слов и счётчики к ним, но не сами слова. Выключить можно в «Настройки → Приватность».";
 "Switch Perekey on" = "Включите Perekey";
 "If it is missing, drag the icon into the list." = "Если его нет, перетащите значок в список.";
 "Perekey reads keys only to find the end of a word and to see your shortcuts." = "Perekey читает нажатия только затем, чтобы найти конец слова и увидеть ваши сочетания.";
-"The current word stays in memory. It is never saved or sent." = "Текущее слово лежит в памяти. Его не сохраняют и не отправляют.";
+"The current word stays in memory. It is never sent. Of words you type only a keyed fingerprint and a count are saved." = "Текущее слово лежит в памяти. Его не отправляют. От набираемых слов сохраняется только ключевой отпечаток и счётчик.";
 "Password fields are left alone." = "Поля паролей Perekey не трогает.";
 "Not allowed yet" = "Пока не разрешён";
 "Perekey is still off in the list. Switch it on; this window notices by itself." = "В списке Perekey пока выключен. Включите его: окно заметит само.";
@@ -363,7 +363,7 @@
 "Forget the word" = "Забыть слово";
 "My words" = "Мои слова";
 "Learn the words I often type" = "Учить слова, которые я часто пишу";
-"Perekey remembers words you type again and again, like names and terms, so it stops switching and fixing them. It keeps a keyed fingerprint of each word, not the word. The key is in your keychain, and the words cannot be read from the file." = "Perekey запоминает слова, которые вы пишете снова и снова, например имена и термины, и перестаёт их переключать и исправлять. Он хранит ключевой отпечаток слова, а не само слово. Ключ лежит в связке ключей, прочитать слова из файла нельзя.";
+"Perekey remembers words you type again and again, like names and terms, so it stops switching and fixing them. Of the words you type it keeps a keyed fingerprint and a count, up to 20,000 words waiting for 60 days each, never the word itself; the key is in your keychain. A word counts after you type it 5 times on 3 different days. This is on until you turn it off. “Erase my words” deletes what was kept." = "Perekey запоминает слова, которые вы пишете снова и снова, например имена и термины, и перестаёт их переключать и исправлять. На этом Mac хранится ключевой отпечаток набранного слова и счётчик к нему, не само слово: до 20 000 слов-кандидатов, каждое 60 дней; ключ лежит в связке ключей. Слово засчитывается после 5 наборов в 3 разных дня. Это включено, пока вы не выключите. «Стереть мои слова» удаляет сохранённое.";
 "Managed by your organization. “My words” is off." = "Управляется вашей организацией. «Мои слова» выключены.";
 "The keychain does not give Perekey its key, so “My words” stays off. Perekey keeps no spare key in a file." = "Связка ключей не отдаёт Perekey ключ, поэтому «Мои слова» остаются выключенными. Запасного ключа в файле Perekey не держит.";
 "Remembered words" = "Запомнено слов";

@@ -837,3 +837,269 @@ struct PersonalLexiconStoreTests {
 private enum JSONFingerprint {
     static func hex(_ value: UInt64) -> String { PersonalLexiconFile.hex(value) }
 }
+
+/// The key is fetched off the main thread when the store says its calls may block.
+@MainActor
+struct PersonalLexiconActivationTests {
+    @Test func theKeyArrivesAfterTheCallAndTheLexiconGoesOn() async {
+        let keys = MemoryLexiconKeyStore(callsMayBlock: true)
+        let store = PersonalLexiconStore(file: nil, keys: keys, today: { 20_000 })
+        store.setEnabled(true)
+        #expect(!store.isActive, "the main thread did not wait for the key")
+        await store.activationSettled()
+        #expect(store.isActive)
+        #expect(keys.created == 1)
+    }
+
+    @Test(arguments: [-25308, -25293] as [Int32])
+    func aRefusedKeyMakesTheLexiconUnavailableAndTheRetryTriesAgain(status: Int32) async {
+        let keys = MemoryLexiconKeyStore(failure: LexiconKeyFailure.status(status), callsMayBlock: true)
+        let store = PersonalLexiconStore(file: nil, keys: keys, today: { 20_000 })
+        store.setEnabled(true)
+        await store.activationSettled()
+        #expect(!store.isActive)
+        #expect(store.unavailable == .keychain)
+        keys.setFailure(nil)
+        store.retryActivation()
+        await store.activationSettled()
+        #expect(store.isActive)
+        #expect(store.unavailable == nil)
+    }
+
+    /// A folder of its own for the file; removed by `defer` in the test.
+    private func folder() -> URL {
+        FileManager.default.temporaryDirectory.appending(path: "perekey-activation-\(UUID().uuidString)", directoryHint: .isDirectory)
+    }
+
+    private func observation(_ number: UInt64) -> PersonalObservation {
+        PersonalObservation(word: number, start3: number &+ 1, start4: number &+ 2, language: "ru")
+    }
+
+    @Test func aKeyThatArrivesAfterTheSwitchWentOffIsDropped() async {
+        let keys = GatedKeys(hold: .load)
+        defer { keys.open() }
+        let store = PersonalLexiconStore(file: nil, keys: keys, today: { 20_000 })
+        var changes: [PersonalLexicon] = []
+        store.onLexiconChanged = { changes.append($0) }
+        store.setEnabled(true)
+        await waitUntil("the fetch reached the Keychain") { keys.arrived }
+        store.setEnabled(false)
+        keys.open()
+        await waitUntil("the fetch is answered") { keys.passed }
+        await store.activationSettled()
+        #expect(!store.isActive)
+        #expect(store.lexicon == .off)
+        #expect(changes.isEmpty, "the tap never heard of the late key")
+        #expect(keys.inner.created == 1, "the key was made, and is kept for the next switch on")
+    }
+
+    /// The second fetch waits for the first: it finds the key the first made and makes none of its own.
+    @Test func aQuickOnOffOnWhileTheKeyIsMadeLeavesOneKeyAndTheFileIsWrittenUnderIt() async throws {
+        let directory = folder()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = PersonalLexiconFile(url: directory.appending(path: "lexicon.json"))
+        let keys = GatedKeys(hold: .create)
+        defer { keys.open() }
+        let store = PersonalLexiconStore(file: file, keys: keys, today: { 20_000 })
+        store.setEnabled(true)
+        await waitUntil("the first key is being made") { keys.arrived }
+        store.setEnabled(false)
+        store.setEnabled(true)
+        // A second fetch that does not wait finds no key and makes its own at once; give it the time to.
+        await waitBriefly { keys.inner.created >= 1 }
+        keys.open()
+        await waitUntil("the first key is made") { keys.passed }
+        await store.activationSettled()
+        #expect(store.isActive)
+        #expect(keys.inner.created == 1, "one key made: the second fetch found the first one's")
+        let stored = try #require(try keys.inner.load())
+        #expect(store.lexicon.key == stored, "the key in use is the key in the Keychain")
+        store.record(PersonalTally(observations: [observation(0x1700)], generation: 0))
+        store.flush()
+        #expect(file.exists)
+        #expect(file.load(key: stored).entries.count == 1, "the file opens with the key in the Keychain")
+    }
+
+    /// «Стереть» while the key is fetched: the fetch's key is dropped and deleted after it, a new one is made.
+    @Test func anEraseDuringTheFetchLeavesNoFileAndTheLexiconComesOnUnderANewKey() async throws {
+        let directory = folder()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = PersonalLexiconFile(url: directory.appending(path: "lexicon.json"))
+        let inner = MemoryLexiconKeyStore()
+        let before = PersonalLexiconStore(file: file, keys: inner, today: { 20_000 })
+        before.setEnabled(true)
+        before.record(PersonalTally(observations: [observation(0x1800)], generation: 0))
+        before.flush()
+        let old = try #require(try inner.load())
+        #expect(file.exists)
+
+        let keys = GatedKeys(inner: inner, hold: .load)
+        defer { keys.open() }
+        let store = PersonalLexiconStore(file: file, keys: keys, today: { 20_000 })
+        #expect(store.hasStored)
+        store.setEnabled(true)
+        await waitUntil("the fetch reached the Keychain") { keys.arrived }
+        store.erase()
+        keys.open()
+        await waitUntil("the fetch is answered") { keys.passed }
+        await store.activationSettled()
+        #expect(!file.exists, "no file")
+        #expect(store.isActive, "the switch is on: the lexicon comes on again under a new key, with no wait for the app's activation")
+        let fresh = try #require(try inner.load())
+        #expect(fresh != old)
+        #expect(store.lexicon.key == fresh)
+        #expect(!file.exists && !store.eraseFailed)
+    }
+
+    /// «Стереть» while the first key is made: the made key goes, a new one is made after the delete.
+    @Test func anEraseDuringACreateInFlightLeavesOneNewKey() async throws {
+        let keys = GatedKeys(hold: .create)
+        defer { keys.open() }
+        let store = PersonalLexiconStore(file: nil, keys: keys, today: { 20_000 })
+        store.setEnabled(true)
+        await waitUntil("the create reached the Keychain") { keys.arrived }
+        store.erase()
+        keys.open()
+        await waitUntil("the create is answered") { keys.passed }
+        await store.activationSettled()
+        #expect(store.isActive)
+        let fresh = try #require(try keys.inner.load())
+        #expect(store.lexicon.key == fresh)
+        #expect(keys.inner.created == 2 && keys.inner.deleted == 1, "the first key was deleted, the second is the one in use")
+    }
+
+    /// A switch turned on in the window of an erase is not lost, and the store is never active without a key.
+    @Test func aSwitchOnInTheWindowOfAnEraseStartsAFetchOfItsOwn() async throws {
+        let keys = MemoryLexiconKeyStore(callsMayBlock: true)
+        let store = PersonalLexiconStore(file: nil, keys: keys, today: { 20_000 })
+        store.setEnabled(true)
+        await store.activationSettled()
+        store.erase()
+        #expect(!store.isActive, "no key: not active")
+        store.setEnabled(true)
+        await store.activationSettled()
+        #expect(store.isActive)
+        let fresh = try #require(try keys.load())
+        #expect(store.lexicon.key == fresh)
+    }
+
+    /// A profile that forbids the lexicon while the first key is fetched leaves no key behind.
+    @Test func aProfileDuringTheFirstFetchLeavesNoKey() async throws {
+        let keys = GatedKeys(hold: .load)
+        defer { keys.open() }
+        let store = PersonalLexiconStore(file: nil, keys: keys, today: { 20_000 })
+        store.setEnabled(true)
+        await waitUntil("the fetch reached the Keychain") { keys.arrived }
+        store.setEnabled(true, allowed: false)
+        keys.open()
+        await waitUntil("the fetch is answered") { keys.passed }
+        await store.activationSettled()
+        #expect(try keys.inner.load() == nil, "the key made by the fetch is deleted")
+        #expect(!store.isActive && store.unavailable == .managed)
+    }
+
+    /// «Стереть» with the lexicon on: the old key is deleted and a new one made, one after the other, in the queue.
+    @Test func anEraseWhileOnGoesOnUnderANewKeyThatIsTheOneInTheKeychain() async throws {
+        let directory = folder()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = PersonalLexiconFile(url: directory.appending(path: "lexicon.json"))
+        let keys = MemoryLexiconKeyStore(callsMayBlock: true)
+        let store = PersonalLexiconStore(file: file, keys: keys, today: { 20_000 })
+        var changes: [PersonalLexicon] = []
+        store.onLexiconChanged = { changes.append($0) }
+        store.setEnabled(true)
+        await store.activationSettled()
+        store.record(PersonalTally(observations: [observation(0x1900)], generation: 0))
+        store.flush()
+        let old = try #require(try keys.load())
+        store.erase()
+        #expect(store.lexicon == .off, "nothing is counted under the old key while the new one comes")
+        store.record(PersonalTally(observations: [observation(0x1A00)], generation: 1))
+        store.flush()
+        #expect(!file.exists, "nothing is written without a key")
+        await store.activationSettled()
+        #expect(store.isActive)
+        let fresh = try #require(try keys.load())
+        #expect(fresh != old && store.lexicon.key == fresh)
+        #expect(store.lexicon.generation == 1)
+        #expect(keys.created == 2 && keys.deleted == 1)
+        #expect(!changes.contains { $0.isOn && $0.key == old && $0.generation == 1 })
+    }
+
+    /// The profile is stronger than the default «on»: no choice made, settings say on, the profile says no.
+    @Test func theProfileBeatsTheDefaultOn() {
+        let settings = AppSettings()
+        #expect(settings.personalWords && settings.personalWordsChoice == nil)
+        let profile = ManagedSettings { $0 == ManagedSettings.Key.personalWordsDisabled ? true : nil }
+        let keys = MemoryLexiconKeyStore()
+        let store = PersonalLexiconStore(file: nil, keys: keys, today: { 20_000 }, allowed: !profile.personalWordsDisabled)
+        store.apply(settings.personalWords)
+        #expect(!store.isActive)
+        #expect(store.unavailable == .managed)
+        #expect(store.forbidden)
+        #expect(keys.loaded == 0 && keys.created == 0)
+    }
+}
+
+/// Waits up to `seconds` for something that may not come; says nothing when it does not.
+@MainActor
+private func waitBriefly(_ seconds: Double = 0.3, _ condition: () -> Bool) async {
+    let deadline = ContinuousClock.now + .seconds(seconds)
+    while !condition(), ContinuousClock.now < deadline {
+        try? await Task.sleep(for: .milliseconds(1))
+    }
+}
+
+/// A key in memory whose first `load` or first `create` waits at a gate, on the store's thread,
+/// until the test opens it: the test decides what happens while the Keychain is slow.
+final class GatedKeys: LexiconKeyStore, @unchecked Sendable {
+    enum Call { case load, create }
+
+    let inner: MemoryLexiconKeyStore
+    private let held: Call
+    private let condition = NSCondition()
+    private var arrivedAtGate = false
+    private var gateOpen = false
+    private var passedGate = false
+
+    var callsMayBlock: Bool { true }
+
+    init(inner: MemoryLexiconKeyStore = MemoryLexiconKeyStore(), hold call: Call) {
+        self.inner = inner
+        held = call
+    }
+
+    /// The held call is waiting at the gate.
+    var arrived: Bool { locked { arrivedAtGate } }
+    /// The held call went through and returned.
+    var passed: Bool { locked { passedGate } }
+
+    func open() {
+        locked {
+            gateOpen = true
+            condition.broadcast()
+        }
+    }
+
+    func load() throws -> PersonalKey? { try through(.load) { try inner.load() } }
+    func create() throws -> PersonalKey { try through(.create) { try inner.create() } }
+    func delete() throws { try inner.delete() }
+
+    private func through<T>(_ call: Call, _ body: () throws -> T) rethrows -> T {
+        let gated = locked {
+            guard call == held, !arrivedAtGate else { return false }
+            arrivedAtGate = true
+            while !gateOpen { condition.wait() }
+            return true
+        }
+        guard gated else { return try body() }
+        defer { locked { passedGate = true } }
+        return try body()
+    }
+
+    private func locked<T>(_ body: () throws -> T) rethrows -> T {
+        condition.lock()
+        defer { condition.unlock() }
+        return try body()
+    }
+}

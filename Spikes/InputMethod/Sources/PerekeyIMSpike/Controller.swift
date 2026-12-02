@@ -36,10 +36,17 @@ enum Spike {
         }
     }()
 
-    /// The strategy: `defaults write app.perekey.inputmethod.Spike strategy marked|replace`,
-    /// read when a session starts.
+    /// The strategy: the one word `transparent|replace|marked` in
+    /// `~/Library/Application Support/PerekeyIMSpike/strategy`, else the `strategy` default,
+    /// else `replace`. Read each time a client activates.
     static var strategy: Strategy {
-        UserDefaults.standard.string(forKey: "strategy").flatMap(Strategy.init(rawValue:)) ?? .replace
+        let file = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/PerekeyIMSpike/strategy")
+        if let word = try? String(contentsOf: file, encoding: .utf8),
+           let strategy = Strategy(rawValue: word.trimmingCharacters(in: .whitespacesAndNewlines)) {
+            return strategy
+        }
+        return UserDefaults.standard.string(forKey: "strategy").flatMap(Strategy.init(rawValue:)) ?? .replace
     }
 
     static func decide(_ strokes: [KeyStroke], _ typed: LayoutMap, _ other: LayoutMap) -> Bool {

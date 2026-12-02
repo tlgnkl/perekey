@@ -38,6 +38,12 @@ struct FocusTracker<Element: Equatable> {
     /// Only while the answer is false.
     static var caretRetryOffsets: [Double] { [0.1, 0.25, 0.5, 1.0] }
 
+    /// Seconds after a window change (no switch of the app) at which the focus
+    /// is read again. A web page puts its `autofocus` field in focus a little
+    /// after the window appears, and Safari sends no `FocusedUIElementChanged`
+    /// for it (live 02.12: 4 windows of 4). The first read is at once.
+    static var windowRetryOffsets: [Double] { [0.1, 0.25, 0.5] }
+
     struct Publication: Equatable {
         var focus: Focus
         var change: FocusChange
@@ -87,6 +93,15 @@ struct FocusTracker<Element: Equatable> {
     /// again, for ever. Reset by a switch, `lost`, a readable caret.
     private var blindRestarts = 0
 
+    /// When the app's window changed inside the app. The reads are told by
+    /// time (`windowRetryOffsets` after it), not counted: other reads (the
+    /// blind caret tries, `refresh()`) must not use the window up.
+    private var window: Double?
+
+    /// `FocusedWindowChanged` and `MainWindowChanged` arrive together for one
+    /// window: a change this much after the last one starts nothing again.
+    static var windowChangeDebounce: Double { 0.1 }
+
     /// Restarts of the caret tries by another element in one episode.
     static var maxBlindRestarts: Int { 2 }
 
@@ -114,6 +129,7 @@ struct FocusTracker<Element: Equatable> {
         blind = nil
         blindRestarts = 0
         knownAt = nil
+        window = nil
         return publish(focus, .moved, always: switched)
     }
 
@@ -133,7 +149,22 @@ struct FocusTracker<Element: Equatable> {
         blind = nil
         blindRestarts = 0
         knownAt = nil
+        window = nil
         return publish(focus, .moved, always: false)
+    }
+
+    /// The app's focused or main window changed. The focus is read now (the
+    /// answer is true) and again at `windowRetryOffsets`. An element of the
+    /// same kind as the published one is the same place (`.resolved`: a tab or
+    /// a popover often reports a window change, and the word stays); another
+    /// kind (a password field) is a new place (`.moved`). A change less than
+    /// `windowChangeDebounce` after the last one is the same event: false.
+    @discardableResult
+    mutating func windowChanged(at time: Double) -> Bool {
+        if let window, time - window < Self.windowChangeDebounce { return false }
+        window = time
+        settlingSince = time
+        return true
     }
 
     /// The read of the focused element named `element`, whose focus is `focus`.
@@ -168,8 +199,17 @@ struct FocusTracker<Element: Equatable> {
     /// Seconds until the next read, nil when there is none: the focus is
     /// known, or every retry is used.
     func retryDelay(at time: Double) -> Double? {
-        if switchedAt == nil, let blind, blind.reads < Self.caretRetryOffsets.count {
-            return max(0, blind.since + Self.caretRetryOffsets[blind.reads] - time)
+        if switchedAt == nil {
+            var delays: [Double] = []
+            if let blind, blind.reads < Self.caretRetryOffsets.count {
+                delays.append(max(0, blind.since + Self.caretRetryOffsets[blind.reads] - time))
+            }
+            // The next offset is the first one still ahead; the epsilon keeps a
+            // sum of floats from naming the offset just used.
+            if let window, let next = Self.windowRetryOffsets.first(where: { window + $0 > time + 1e-6 }) {
+                delays.append(window + next - time)
+            }
+            return delays.min()
         }
         guard let switchedAt, reads >= 1, reads <= Self.retryOffsets.count else { return nil }
         return max(0, switchedAt + Self.retryOffsets[reads - 1] - time)

@@ -147,6 +147,7 @@ private final class Worker: @unchecked Sendable {
     func activate(_ target: App?) {
         let switched = target != app
         app = target
+        log.debug("Focus: activate \(target?.bundleID ?? "none", privacy: .public) switched=\(switched, privacy: .public) observer=\(self.observer != nil, privacy: .public)")
         if !switched { tracker.refreshed() }
         guard let target else {
             detach()
@@ -173,7 +174,9 @@ private final class Worker: @unchecked Sendable {
         cancelRetry()
         if let observer {
             if let appElement {
-                AXObserverRemoveNotification(observer, appElement, kAXFocusedUIElementChangedNotification as CFString)
+                for name in [kAXFocusedUIElementChangedNotification] + Self.windowNotifications {
+                    AXObserverRemoveNotification(observer, appElement, name as CFString)
+                }
             }
             CFRunLoopRemoveSource(CFRunLoopGetCurrent(), AXObserverGetRunLoopSource(observer), .defaultMode)
         }
@@ -191,9 +194,14 @@ private final class Worker: @unchecked Sendable {
         askForManualAccessibility(element, pid: pid)
 
         var created: AXObserver?
-        let status = AXObserverCreate(pid, { _, element, _, refcon in
+        let status = AXObserverCreate(pid, { _, element, notification, refcon in
             guard let refcon else { return }
-            Unmanaged<Worker>.fromOpaque(refcon).takeUnretainedValue().focusChanged(to: element)
+            let worker = Unmanaged<Worker>.fromOpaque(refcon).takeUnretainedValue()
+            if notification as String == kAXFocusedUIElementChangedNotification {
+                worker.focusChanged(to: element)
+            } else {
+                worker.windowChanged()
+            }
         }, &created)
         guard status == .success, let created else { return }
         // Unretained: `detach` removes the source before the worker can go away,
@@ -209,9 +217,20 @@ private final class Worker: @unchecked Sendable {
             log.info("Focus: no observer for \(self.app?.bundleID ?? "?", privacy: .public): AX error \(added.rawValue, privacy: .public)")
             return
         }
+        // Safari sends no `FocusedUIElementChanged` for the autofocus field of a
+        // new window of the same app, only these. A failure here leaves the
+        // element subscription alone.
+        for name in Self.windowNotifications {
+            let status = AXObserverAddNotification(created, element, name as CFString, refcon)
+            if status != .success {
+                log.info("Focus: no window observer \(name, privacy: .public): AX error \(status.rawValue, privacy: .public)")
+            }
+        }
         CFRunLoopAddSource(CFRunLoopGetCurrent(), AXObserverGetRunLoopSource(created), .defaultMode)
         observer = created
     }
+
+    private static let windowNotifications = [kAXFocusedWindowChangedNotification, kAXMainWindowChangedNotification]
 
     /// Chromium and Electron build their AX tree only for assistive apps they
     /// recognize, and `AXManualAccessibility` asks for it. Other apps answer
@@ -242,8 +261,11 @@ private final class Worker: @unchecked Sendable {
         let now = Self.now
         if status == .success, let value, CFGetTypeID(value) == AXUIElementGetTypeID() {
             let element = unsafeDowncast(value, to: AXUIElement.self)
-            apply(tracker.read(Element(element: element), focus: focus(of: element), at: now))
+            let read = focus(of: element)
+            log.debug("Focus: read element, known=\(read.isKnown, privacy: .public) secure=\(read.isSecureField, privacy: .public)")
+            apply(tracker.read(Element(element: element), focus: read, at: now))
         } else {
+            log.info("Focus: read failed, AX error \(status.rawValue, privacy: .public)")
             note(tracker.readFailed(at: now))
         }
         if let delay = tracker.retryDelay(at: now) { scheduleRetry(after: delay) }
@@ -253,7 +275,10 @@ private final class Worker: @unchecked Sendable {
         // Another element is a new place even if it is a field of the same
         // kind, and the core forgets the word. The element published already,
         // or the first one after a switch, is not (`FocusTracker`).
-        apply(tracker.notified(Element(element: element), focus: focus(of: element), at: Self.now))
+        let notified = focus(of: element)
+        let before = tracker.lastPublished
+        log.debug("Focus: notification, known=\(notified.isKnown, privacy: .public) secure=\(notified.isSecureField, privacy: .public), published before: known=\(before?.isKnown ?? false, privacy: .public) secure=\(before?.isSecureField ?? false, privacy: .public)")
+        apply(tracker.notified(Element(element: element), focus: notified, at: Self.now))
         // The notification can start the caret retries (or end them): the timer
         // follows the tracker, not the schedule from before it.
         if let delay = tracker.retryDelay(at: Self.now) {
@@ -262,6 +287,14 @@ private final class Worker: @unchecked Sendable {
         } else if !tracker.isWaiting {
             cancelRetry()
         }
+    }
+
+    /// A window of the app became focused or main, and no element notification
+    /// may follow: read the focus now and again while the page settles.
+    private func windowChanged() {
+        log.info("Focus: window changed in \(self.app?.bundleID ?? "?", privacy: .public)")
+        // The second notification of one window change reads nothing again.
+        if tracker.windowChanged(at: Self.now) { readFocusedElement() }
     }
 
     private func scheduleRetry(after delay: Double) {
@@ -295,6 +328,7 @@ private final class Worker: @unchecked Sendable {
 
     private func send(_ publication: FocusTracker<Element>.Publication?) {
         guard let publication else { return }
+        log.debug("Focus: published known=\(publication.focus.isKnown, privacy: .public) secure=\(publication.focus.isSecureField, privacy: .public) change=\(String(describing: publication.change), privacy: .public)")
         publish(publication.focus, publication.change)
     }
 

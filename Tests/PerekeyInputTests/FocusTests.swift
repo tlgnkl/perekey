@@ -695,3 +695,64 @@ struct FocusTrackerTests {
         #expect(tracker.retryDelay(at: 2) == nil, "no timers once accessibility is gone")
     }
 }
+
+struct WindowChangeTests {
+    private typealias Tracker = FocusTracker<Int>
+    private let app = "com.apple.Safari"
+    private var known: Focus { Focus(bundleID: app) }
+    private var password: Focus { Focus(bundleID: app, isSecureField: true) }
+
+    /// Live 02.12: a new Safari window sends window notifications but no
+    /// `FocusedUIElementChanged`; the field is already in focus by a read.
+    @Test func windowChangeRereadsAndPublishesPasswordField() {
+        var tracker = Tracker()
+        _ = tracker.activated(.unknown(bundleID: app), switched: true, at: 0)
+        _ = tracker.read(1, focus: known, at: 0.01)
+        #expect(tracker.retryDelay(at: 5) == nil)
+        tracker.windowChanged(at: 5)
+        #expect(tracker.retryDelay(at: 5) == nil, "the first read is at once, not scheduled")
+        let step = tracker.read(2, focus: password, at: 5.01)
+        #expect(step.publication == .init(focus: password, change: .moved))
+    }
+
+    @Test func autofocusAfterTheWindowIsFoundByARetry() {
+        var tracker = Tracker()
+        _ = tracker.activated(.unknown(bundleID: app), switched: true, at: 0)
+        _ = tracker.read(1, focus: known, at: 0.01)
+        tracker.windowChanged(at: 5)
+        // The page has not focused its field yet: the old field is still read.
+        #expect(tracker.read(1, focus: known, at: 5.01).publication == nil)
+        let delay = tracker.retryDelay(at: 5.01)
+        #expect(delay.map { ($0 * 1000).rounded() } == 90)
+        let step = tracker.read(2, focus: password, at: 5.1)
+        #expect(step.publication == .init(focus: password, change: .moved))
+    }
+
+    @Test func retriesAreBoundedAndTheSameElementChangesNothing() {
+        var tracker = Tracker()
+        _ = tracker.activated(.unknown(bundleID: app), switched: true, at: 0)
+        _ = tracker.read(1, focus: known, at: 0.01)
+        tracker.windowChanged(at: 5)
+        var now = 5.0
+        var reads = 0
+        repeat {
+            reads += 1
+            #expect(tracker.read(1, focus: known, at: now).publication == nil)
+            guard let delay = tracker.retryDelay(at: now) else { break }
+            now += delay
+        } while reads < 10
+        #expect(reads == Tracker.windowRetryOffsets.count + 1)
+        #expect(tracker.retryDelay(at: now) == nil)
+    }
+
+    @Test func switchOfTheAppEndsWindowRetries() {
+        var tracker = Tracker()
+        _ = tracker.activated(.unknown(bundleID: app), switched: true, at: 0)
+        _ = tracker.read(1, focus: known, at: 0.01)
+        tracker.windowChanged(at: 5)
+        _ = tracker.read(1, focus: known, at: 5)
+        _ = tracker.activated(.unknown(bundleID: "x"), switched: true, at: 5.02)
+        _ = tracker.read(3, focus: Focus(bundleID: "x"), at: 5.03)
+        #expect(tracker.retryDelay(at: 5.03) == nil)
+    }
+}

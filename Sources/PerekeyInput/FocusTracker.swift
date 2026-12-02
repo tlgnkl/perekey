@@ -38,6 +38,12 @@ struct FocusTracker<Element: Equatable> {
     /// Only while the answer is false.
     static var caretRetryOffsets: [Double] { [0.1, 0.25, 0.5, 1.0] }
 
+    /// Seconds after a window change (no switch of the app) at which the focus
+    /// is read again. A web page puts its `autofocus` field in focus a little
+    /// after the window appears, and Safari sends no `FocusedUIElementChanged`
+    /// for it (live 02.12: 4 windows of 4). The first read is at once.
+    static var windowRetryOffsets: [Double] { [0.1, 0.25, 0.5] }
+
     struct Publication: Equatable {
         var focus: Focus
         var change: FocusChange
@@ -87,6 +93,10 @@ struct FocusTracker<Element: Equatable> {
     /// again, for ever. Reset by a switch, `lost`, a readable caret.
     private var blindRestarts = 0
 
+    /// When the app's window changed inside the app, and the reads made since
+    /// (the one at once included), while `windowRetryOffsets` are not used up.
+    private var window: (since: Double, reads: Int)?
+
     /// Restarts of the caret tries by another element in one episode.
     static var maxBlindRestarts: Int { 2 }
 
@@ -114,6 +124,7 @@ struct FocusTracker<Element: Equatable> {
         blind = nil
         blindRestarts = 0
         knownAt = nil
+        window = nil
         return publish(focus, .moved, always: switched)
     }
 
@@ -133,12 +144,21 @@ struct FocusTracker<Element: Equatable> {
         blind = nil
         blindRestarts = 0
         knownAt = nil
+        window = nil
         return publish(focus, .moved, always: false)
+    }
+
+    /// The app's focused or main window changed. The focus is read now and
+    /// again at `windowRetryOffsets`; an element other than the published one
+    /// is a new place (`.moved`), the same element changes nothing.
+    mutating func windowChanged(at time: Double) {
+        window = (time, 0)
     }
 
     /// The read of the focused element named `element`, whose focus is `focus`.
     mutating func read(_ element: Element, focus: Focus, at time: Double) -> Step {
         reads += 1
+        countWindowRead()
         let rereadsCaret = switchedAt == nil && blind != nil
         // The same element, now without a known focus, in the blind phase: a
         // failed try at the caret. It is not published: the focus stays as it was.
@@ -156,6 +176,7 @@ struct FocusTracker<Element: Equatable> {
     /// The read named no element.
     mutating func readFailed(at time: Double) -> Note? {
         reads += 1
+        countWindowRead()
         if switchedAt == nil, blind != nil { blind?.reads += 1 }
         return isWaiting && retryDelay(at: time) == nil ? .gaveUp(reads: reads) : nil
     }
@@ -165,11 +186,20 @@ struct FocusTracker<Element: Equatable> {
         found(element, focus, at: time, byNotification: true)
     }
 
+    private mutating func countWindowRead() {
+        guard var current = window else { return }
+        current.reads += 1
+        window = current.reads > Self.windowRetryOffsets.count ? nil : current
+    }
+
     /// Seconds until the next read, nil when there is none: the focus is
     /// known, or every retry is used.
     func retryDelay(at time: Double) -> Double? {
         if switchedAt == nil, let blind, blind.reads < Self.caretRetryOffsets.count {
             return max(0, blind.since + Self.caretRetryOffsets[blind.reads] - time)
+        }
+        if switchedAt == nil, let window, window.reads >= 1, window.reads <= Self.windowRetryOffsets.count {
+            return max(0, window.since + Self.windowRetryOffsets[window.reads - 1] - time)
         }
         guard let switchedAt, reads >= 1, reads <= Self.retryOffsets.count else { return nil }
         return max(0, switchedAt + Self.retryOffsets[reads - 1] - time)

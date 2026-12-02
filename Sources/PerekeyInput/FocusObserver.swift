@@ -174,7 +174,9 @@ private final class Worker: @unchecked Sendable {
         cancelRetry()
         if let observer {
             if let appElement {
-                AXObserverRemoveNotification(observer, appElement, kAXFocusedUIElementChangedNotification as CFString)
+                for name in [kAXFocusedUIElementChangedNotification] + Self.windowNotifications {
+                    AXObserverRemoveNotification(observer, appElement, name as CFString)
+                }
             }
             CFRunLoopRemoveSource(CFRunLoopGetCurrent(), AXObserverGetRunLoopSource(observer), .defaultMode)
         }
@@ -192,9 +194,14 @@ private final class Worker: @unchecked Sendable {
         askForManualAccessibility(element, pid: pid)
 
         var created: AXObserver?
-        let status = AXObserverCreate(pid, { _, element, _, refcon in
+        let status = AXObserverCreate(pid, { _, element, notification, refcon in
             guard let refcon else { return }
-            Unmanaged<Worker>.fromOpaque(refcon).takeUnretainedValue().focusChanged(to: element)
+            let worker = Unmanaged<Worker>.fromOpaque(refcon).takeUnretainedValue()
+            if notification as String == kAXFocusedUIElementChangedNotification {
+                worker.focusChanged(to: element)
+            } else {
+                worker.windowChanged()
+            }
         }, &created)
         guard status == .success, let created else { return }
         // Unretained: `detach` removes the source before the worker can go away,
@@ -210,9 +217,20 @@ private final class Worker: @unchecked Sendable {
             log.info("Focus: no observer for \(self.app?.bundleID ?? "?", privacy: .public): AX error \(added.rawValue, privacy: .public)")
             return
         }
+        // Safari sends no `FocusedUIElementChanged` for the autofocus field of a
+        // new window of the same app, only these. A failure here leaves the
+        // element subscription alone.
+        for name in Self.windowNotifications {
+            let status = AXObserverAddNotification(created, element, name as CFString, refcon)
+            if status != .success {
+                log.info("Focus: no window observer \(name, privacy: .public): AX error \(status.rawValue, privacy: .public)")
+            }
+        }
         CFRunLoopAddSource(CFRunLoopGetCurrent(), AXObserverGetRunLoopSource(created), .defaultMode)
         observer = created
     }
+
+    private static let windowNotifications = [kAXFocusedWindowChangedNotification, kAXMainWindowChangedNotification]
 
     /// Chromium and Electron build their AX tree only for assistive apps they
     /// recognize, and `AXManualAccessibility` asks for it. Other apps answer
@@ -269,6 +287,14 @@ private final class Worker: @unchecked Sendable {
         } else if !tracker.isWaiting {
             cancelRetry()
         }
+    }
+
+    /// A window of the app became focused or main, and no element notification
+    /// may follow: read the focus now and again while the page settles.
+    private func windowChanged() {
+        log.info("Focus: window changed in \(self.app?.bundleID ?? "?", privacy: .public)")
+        tracker.windowChanged(at: Self.now)
+        readFocusedElement()
     }
 
     private func scheduleRetry(after delay: Double) {

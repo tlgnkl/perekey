@@ -11,35 +11,25 @@ differently, what was fixed.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-03
+
 ### Added
 
-- **«Learn the words I often type» is on by default.** On a new install, and
-  for anyone who never touched the switch, Perekey now learns your words from
-  the start: after you type a word 5 times on 3 different days it stops
-  switching and fixing it. If you turned the switch on before and off again,
-  or turned it off yourself, it stays off. You can turn it off any time in
-  Settings → Privacy, and «Erase my words» deletes what was kept. Perekey keeps
-  a keyed fingerprint and a count of each word you type (up to 20,000 words
-  waiting for 60 days each), never the word; a word counts after 5 times on
-  3 different days. The keychain is asked without any window: if it is locked,
-  or the key was made by a build of another signature (a dev build), the words
-  are simply unavailable until the keychain is open again. Known limit: a
-  build from before this change writes “off” into the settings of everyone, so
-  after going back to it and forward again, or importing an old export, that
-  “off” is read as your choice.
-- **My words.** In Settings → Privacy «Learn the words I
-  often type» turns this on or off. Perekey notices the words you
-  type and keep, such as names, terms and slang, on at least three different
-  days, and stops switching and fixing them; it also switches to such a word
-  from the other layout. It keeps only a keyed fingerprint of each word, never
-  the word: the key lives in your keychain, so the words cannot be read from
-  the file, and nothing is learned in password fields, terminals and editors.
-  When Perekey switches a word because it is yours, the hint and «Why?» in the
-  menu say so and offer «Forget the word». Undoing such a switch, or retyping
-  the word by hand, forgets it too. Settings → Privacy shows how many words
-  are remembered and erases them, with the key, after you confirm; turning the
-  switch off keeps what was remembered. An administrator can forbid it
-  with the `PersonalWordsDisabled` profile key.
+- **My words, on by default.** Perekey notices the words you type and keep,
+  such as names, terms and slang: after you type a word 5 times on 3 different
+  days it stops switching and fixing it, and it switches to such a word from
+  the other layout. It keeps only a keyed fingerprint and a count of each word
+  (up to 20,000 words waiting for 60 days each), never the word: the key lives
+  in your keychain, so the words cannot be read from the file, and nothing is
+  learned in password fields, terminals and editors. When Perekey switches a
+  word because it is yours, the hint and «Why?» in the menu say so and offer
+  «Forget the word». Undoing such a switch, or retyping the word by hand,
+  forgets it too. Settings → Privacy → «Learn the words I often type» turns it
+  off; the same place shows how many words are remembered and erases them,
+  with the key, after you confirm. Turning the switch off keeps what was
+  remembered. Perekey never shows a keychain window for it: while the keychain
+  is locked, the words are unavailable. An administrator can forbid it with
+  the `PersonalWordsDisabled` profile key.
 - **Your voice dictionary words count as “My words”.** With «Learn the words I
   often type» on, the words on the right side of the voice dictionary
   (such as “Perekey”) are your words from the start: Perekey no longer
@@ -157,6 +147,11 @@ differently, what was fixed.
   notification no longer leaves the password-field pause on.
 - **The recording badge (development build) no longer says typing is being
   recorded while a password field is focused.**
+- **A new window that opens on a password field is noticed.** When an app
+  opened a second window with the cursor already in a password field (a login
+  page in a new Safari window), Perekey did not see the new field and did not
+  pause there. Perekey now reads the focus again when the window changes. The
+  keys themselves stayed hidden from Perekey: macOS Secure Input hides them.
 
 - **Keys held during a fix are no longer delayed when another program marks
   its keys.** If a program that types or remaps keys (a keyboard tool, a
@@ -444,7 +439,8 @@ to confirm the first launch (the release notes say how).
   captcha-like strings are left alone.
 - The only network request is the update check.
 
-[Unreleased]: https://github.com/tlgnkl/perekey/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/tlgnkl/perekey/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/tlgnkl/perekey/releases/tag/v0.3.0
 [0.2.0]: https://github.com/tlgnkl/perekey/releases/tag/v0.2.0
 [0.1.1]: https://github.com/tlgnkl/perekey/releases/tag/v0.1.1
 [0.1.0]: https://github.com/tlgnkl/perekey/releases/tag/v0.1.0

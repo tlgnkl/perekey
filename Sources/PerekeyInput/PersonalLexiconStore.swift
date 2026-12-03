@@ -328,8 +328,6 @@ public final class PersonalLexiconStore {
     /// calls this when it is activated and when the pane opens. It does
     /// nothing unless the user asked, no profile forbids it and the Keychain
     /// was the reason.
-    /// An erase during a key fetch leaves the lexicon off with no reason
-    /// (`erase`): this turns it on again under a new key, as the switch says.
     public func retryActivation() {
         guard wanted, permitted, !isActive, pendingActivation == nil, unavailable != .managed else { return }
         activate()
@@ -562,8 +560,9 @@ public final class PersonalLexiconStore {
     /// so the batches counted before are dropped. With the lexicon on it
     /// goes on empty under a new key.
     ///
-    /// A key fetch under way is dropped: the lexicon stays off, and nothing of
-    /// it is left (`retryActivation` turns it on again under a new key). With
+    /// A key fetch under way is dropped, and nothing of it is left. If the
+    /// switch is on and no profile forbids it, the lexicon comes on again at
+    /// once under a new key (`activate(fresh:)`); otherwise it stays off. With
     /// a key store that may block, the key is deleted, and the new one made,
     /// in the key's queue (`enqueueKeys`); until the new key arrives the old
     /// one is gone from memory, so nothing is written or counted under it.

@@ -68,6 +68,13 @@ TLDR_REV=c525fa048efe88e9eced7ea2f57bead7ff12d957       # tldr-pages main of 202
 HF_FLEURS="https://huggingface.co/datasets/google/fleurs/resolve/$FLEURS_REV/data"
 WM_RAW="https://en.wikipedia.org/w/index.php?title=Wikipedia:Lists_of_common_misspellings/For_machines&oldid=$WM_REV&action=raw"
 
+# Tatoeba and GeoNames keep no old versions, and the gates of scripts/eval.sh
+# count single words: a new export moved them with no change in the code. So
+# both come from one day's snapshot in the Internet Archive (`id_`: the file as
+# it was served). To move on, save the live files at web.archive.org/save/<url>,
+# put the new stamps and hashes here and run scripts/eval.sh.
+WAYBACK=https://web.archive.org/web
+
 # group|path in cache|url|sha256 ("-" = rolling source, not pinned)
 SOURCES="
 lexicon|wordfreq/large_ru.msgpack.gz|$GH_RAW/rspeer/wordfreq/$WORDFREQ_REV/wordfreq/data/large_ru.msgpack.gz|0440613cc765c14a20fb9483225f2fec4d85e66672809076bcec9b29119f9b43
@@ -92,17 +99,17 @@ pairs|wikipedia-pairs/en/train-00023-of-00041.parquet|$HF_WIKI.en/train-00023-of
 wikifreq|wikipedia/be/train-00000-of-00002.parquet|$HF_WIKI.be/train-00000-of-00002.parquet|68048674aca99df6826cb3cc212a0c14eedd70ddf66aedd3833fb55aca7a8b39
 wikifreq|wikipedia/be/train-00001-of-00002.parquet|$HF_WIKI.be/train-00001-of-00002.parquet|d7930469968c695b232d005bbfb7857db3b0c14245887acf0fab374312d97d6f
 wikifreq|wikipedia/kk/train-00000-of-00001.parquet|$HF_WIKI.kk/train-00000-of-00001.parquet|7ecd6679b1635942941a67744eca1f677ec01fca9b60406253bda128ebf80dc4
-heldout|tatoeba/sentences_CC0.tar.bz2|https://downloads.tatoeba.org/exports/sentences_CC0.tar.bz2|-
-heldout|tatoeba/rus_sentences.tsv.bz2|https://downloads.tatoeba.org/exports/per_language/rus/rus_sentences.tsv.bz2|-
-heldout|tatoeba/eng_sentences.tsv.bz2|https://downloads.tatoeba.org/exports/per_language/eng/eng_sentences.tsv.bz2|-
-heldout|tatoeba/ukr_sentences.tsv.bz2|https://downloads.tatoeba.org/exports/per_language/ukr/ukr_sentences.tsv.bz2|-
-heldout|tatoeba/bel_sentences.tsv.bz2|https://downloads.tatoeba.org/exports/per_language/bel/bel_sentences.tsv.bz2|-
-heldout|tatoeba/kaz_sentences.tsv.bz2|https://downloads.tatoeba.org/exports/per_language/kaz/kaz_sentences.tsv.bz2|-
+heldout|tatoeba/sentences_CC0.tar.bz2|$WAYBACK/20261222095738id_/https://downloads.tatoeba.org/exports/sentences_CC0.tar.bz2|a96e817d3cd8fbf6a33f22fff0ded29f91a0b43413335ba3d8c58eb43dd20775
+heldout|tatoeba/rus_sentences.tsv.bz2|$WAYBACK/20261222095455id_/https://downloads.tatoeba.org/exports/per_language/rus/rus_sentences.tsv.bz2|5a1c3d7d01e26decf2f81fdd8b0a9de82e52b304d4cfea7767f575e8366d7a33
+heldout|tatoeba/eng_sentences.tsv.bz2|$WAYBACK/20261222095738id_/https://downloads.tatoeba.org/exports/per_language/eng/eng_sentences.tsv.bz2|3de4dfae557e97f78f579501f465af0623981aa51bcc56254277196c7258c347
+heldout|tatoeba/ukr_sentences.tsv.bz2|$WAYBACK/20261222095510id_/https://downloads.tatoeba.org/exports/per_language/ukr/ukr_sentences.tsv.bz2|60140988f498a433ffb03e5e17c80047e480d0e72ebfcef8e7d33d7096801aae
+heldout|tatoeba/bel_sentences.tsv.bz2|$WAYBACK/20261222095455id_/https://downloads.tatoeba.org/exports/per_language/bel/bel_sentences.tsv.bz2|af8184fa18c6a8ba115e18d38deb4209e1a60c381c7899bed92f61bb81b1cc85
+heldout|tatoeba/kaz_sentences.tsv.bz2|$WAYBACK/20261222095455id_/https://downloads.tatoeba.org/exports/per_language/kaz/kaz_sentences.tsv.bz2|2e68c4a1b15f69f7ed5e528d5468e054b141b4bd1fb85988cf1df694f2c212c5
 heldout|stackexchange/russian.stackexchange.com.7z|$IA_SE/russian.stackexchange.com.7z|5508d4cb5978e216482225aef6f193dec31b7d67f16d0fa5ad0367931103348d
 heldout|stackexchange/rus.stackexchange.com.7z|$IA_SE/rus.stackexchange.com.7z|f7ce56e7027f55ebc735c6206e712c75f47b9b508a0f851580f32a086590b930
 heldout|stackexchange/ukrainian.stackexchange.com.7z|$IA_SE/ukrainian.stackexchange.com.7z|8cf51f9d9e69ed9e05870002a440628cccc99074ebc842aeec7439b7ec21636c
 heldout|stackexchange/license.txt|$IA_SE/license.txt|d36393108ad6b64f97a7b17dd873fe670ace6aa948975ef546a744481678e545
-heldout|geonames/cities15000.zip|https://download.geonames.org/export/dump/cities15000.zip|-
+heldout|geonames/cities15000.zip|$WAYBACK/20261222095744id_/https://download.geonames.org/export/dump/cities15000.zip|82ba11b41fefdc7e77f79fe1704388fdacf63138779d0f42acda5fddcae1eb5b
 speech|fleurs/ru_ru.dev.tsv|$HF_FLEURS/ru_ru/dev.tsv|25d9dc88a7533fc0f303354a8e6d3c8186c557229c9a0024487090a11226171e
 speech|fleurs/en_us.dev.tsv|$HF_FLEURS/en_us/dev.tsv|9d57ee7e91e9d4c92edb39f6bbea668ef8dc2a3ff96eb510d5580b2ad05d17ec
 speech|fleurs/ru_ru.dev.tar.gz|$HF_FLEURS/ru_ru/audio/dev.tar.gz|4dc533cd0f312f749bd6d0fe968f3183288d938e07ed97dc141d9f10570457f9

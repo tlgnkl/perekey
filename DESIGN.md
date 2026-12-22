@@ -259,7 +259,7 @@ Search results, a newly added app or a newly learned word get a strip that wipes
 Cover (clip-path wipe in), retype (old word blurs out, new blurs in under the strip), peel (wipe out). 0.95s `cubic-bezier(.3,.7,.2,1)` in text fields, 6s loop in the onboarding hero. Fixed words keep a 1.5pt indigo 50% underline (4pt offset). An undone fix swaps the glow for a rose one. Shared by chat, the demo field and the caret hint.
 
 ### Caret hint
-Floating popover (radius 13) with the struck-out original, the new word and an "Отменить" action chip (Indigo Mist, Indigo Ink, 600, radius 8). Enters with `translateY(4) scale(.96)` to rest over .55s `cubic-bezier(.16,1,.3,1)`; exits .2s ease. Non-interactive until shown.
+Floating popover (radius 13) with the struck-out original, the new word and an "Отменить" action chip (Indigo Mist, Indigo Ink, 600, radius 8). Enters with `translateY(4) scale(.96)` to rest over .55s `cubic-bezier(.16,1,.3,1)`; exits .2s ease. Non-interactive until shown. Comes up after a .3s pause in typing, above the line (below it at the top of the screen), and leaves with the next key, click, scroll or app switch, or after 3s; the pointer adds 10s at most. With no caret it sits at the outer edge of the field; with no field either, or one taller than half the screen, it does not show and the capsule's glow is the only sign.
 
 ### Buttons
 Pill, 30pt (small 24pt). Primary: Solid Indigo Fill, white 500 text, glow and a .5px white top highlight. Secondary: Wash Deep with Ink. Disabled primary falls back to Wash Deep with Secondary Ink. Press scales .97 in .15s.

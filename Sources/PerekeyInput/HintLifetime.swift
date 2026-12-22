@@ -2,48 +2,22 @@
 
 import CoreGraphics
 
-/// What a key press means to the caret hint. Only the kind is kept, never the
-/// character: the hint must not hold on to what the user types.
-public enum HintKey: Sendable {
-    /// A letter or digit of the word being typed.
-    case wordCharacter
-    /// Space, Return, Tab or punctuation: the word ends.
-    case wordBoundary
-    case delete
-    /// Arrows, shortcuts, modifiers: activity that says nothing about words.
-    case other
-
-    /// Sorts a key press. `character` is the first character the key types;
-    /// a press with ⌘ or ⌃ is a shortcut, not text.
-    public static func classify(keyCode: UInt16, character: Character?, isShortcut: Bool) -> HintKey {
-        if isShortcut { return .other }
-        switch keyCode {
-        case 36, 48, 76: return .wordBoundary // Return, Tab, keypad Enter
-        case 51, 117: return .delete
-        case 53, 123 ... 126: return .other // Escape, arrows
-        default: break
-        }
-        guard let character else { return .other }
-        if character.isLetter || character.isNumber || character == "'" || character == "’" { return .wordCharacter }
-        if character.isWhitespace || character.isPunctuation || character.isSymbol { return .wordBoundary }
-        return .other
-    }
-}
-
-/// When the caret hint goes away: once the next word is typed in full, or
-/// `idle` seconds after the last key press. The pointer over the hint holds
-/// it against the idle clock, not against a finished word: whoever types on
-/// does not read the hint. Pure state on a clock the caller passes in
+/// When the caret hint goes away by itself: `idle` seconds after it came. The
+/// pointer over it stops the clock, for `hoverLimit` seconds at most, so a
+/// pointer left on the hint never keeps it for good. What the user does
+/// elsewhere (a key, a click, a scroll, another app) closes the hint at once;
+/// that is the controller's part. Pure state on a clock the caller passes in
 /// (seconds, any epoch).
 public struct HintLifetime: Equatable, Sendable {
     public static let idle: Double = 3
+    /// How much longer the pointer can keep the hint, all visits together.
+    public static let hoverLimit: Double = 10
 
     private let idleSeconds: Double
     private var deadline: Double
-    /// Seconds left when the pointer arrived; nil while it is away.
-    private var frozen: Double?
-    private var wordCharacters = 0
-    private var wordDone = false
+    /// When the pointer arrived; nil while it is away.
+    private var hoverStart: Double?
+    private var hoverLeft = HintLifetime.hoverLimit
 
     public init(idle: Double = HintLifetime.idle, now: Double) {
         idleSeconds = idle
@@ -53,49 +27,91 @@ public struct HintLifetime: Equatable, Sendable {
     /// A new hint replaced the old one: count from scratch. The pointer stays
     /// where it is, so a hovered hint stays hovered.
     public mutating func restart(at now: Double) {
-        wordCharacters = 0
-        wordDone = false
-        if frozen != nil { frozen = idleSeconds } else { deadline = now + idleSeconds }
+        deadline = now + idleSeconds
+        hoverLeft = Self.hoverLimit
+        if hoverStart != nil { hoverStart = now }
     }
 
-    public mutating func record(_ key: HintKey, at now: Double) {
-        if frozen != nil { frozen = idleSeconds } else { deadline = now + idleSeconds }
-        switch key {
-        case .wordCharacter:
-            wordCharacters += 1
-        case .wordBoundary:
-            if wordCharacters > 0 { wordDone = true }
-            wordCharacters = 0
-        case .delete:
-            wordCharacters = max(0, wordCharacters - 1)
-        case .other:
-            break
-        }
-    }
-
-    /// Keeps the hint at least `seconds` from now: the user opened something
-    /// to read.
+    /// Keeps the hint at least `seconds` from now: there is more to read. The
+    /// pointer gets its whole limit back.
     public mutating func hold(for seconds: Double, at now: Double) {
-        if let left = frozen {
-            frozen = max(left, seconds)
-        } else {
-            deadline = max(deadline, now + seconds)
-        }
+        settleHover(at: now)
+        deadline = max(deadline, now + seconds)
+        hoverLeft = Self.hoverLimit
+        if hoverStart != nil { hoverStart = now }
     }
 
     public mutating func setHovering(_ hovering: Bool, at now: Double) {
-        if hovering, frozen == nil {
-            frozen = max(0, deadline - now)
-        } else if !hovering, let left = frozen {
-            frozen = nil
-            deadline = now + left
+        if hovering, hoverStart == nil {
+            hoverStart = now
+        } else if !hovering, hoverStart != nil {
+            settleHover(at: now)
+            hoverStart = nil
         }
     }
 
     public func isExpired(at now: Double) -> Bool {
-        if wordDone { return true }
-        if frozen != nil { return false }
-        return now >= deadline
+        now >= deadline + hovered(at: now)
+    }
+
+    /// The time the pointer has won since it arrived.
+    private func hovered(at now: Double) -> Double {
+        guard let hoverStart else { return 0 }
+        return min(max(0, now - hoverStart), hoverLeft)
+    }
+
+    private mutating func settleHover(at now: Double) {
+        let won = hovered(at: now)
+        deadline += won
+        hoverLeft -= won
+    }
+}
+
+/// When a hint comes up: once the user stops typing for `quiet` seconds. In
+/// fast typing a hint would only flash over the text, and its Undo is dead
+/// after the next key anyway. Pure state, on the clock of `HintLifetime`.
+public struct HintPause: Equatable, Sendable {
+    public static let quiet: Double = 0.3
+    /// How long a hint that outlives a key waits for its pause.
+    public static let patience: Double = 10
+
+    /// When to show the hint, if nothing is typed until then.
+    public private(set) var showAt: Double
+    private let giveUpAt: Double
+    private let survivesKeys: Bool
+
+    /// `survivesKeys`: a key puts the hint off instead of dropping it. For the
+    /// learning question, which comes while the user types on.
+    public init(survivesKeys: Bool, now: Double) {
+        self.survivesKeys = survivesKeys
+        showAt = now + Self.quiet
+        giveUpAt = now + Self.patience
+    }
+
+    /// A key was pressed. Returns whether the hint still waits.
+    public mutating func typed(at now: Double) -> Bool {
+        guard survivesKeys, now < giveUpAt else { return false }
+        showAt = now + Self.quiet
+        return true
+    }
+}
+
+/// Tells a scroll from the touch of two resting fingers.
+public struct HintScroll: Equatable, Sendable {
+    /// Points the text must move before the hint counts as out of place.
+    public static let threshold: CGFloat = 8
+    /// A mouse wheel reports lines, not points.
+    public static let lineHeight: CGFloat = 16
+
+    private var travelled: CGFloat = 0
+
+    public init() {}
+
+    /// Returns whether the text has moved away from the hint.
+    /// `precise`: the deltas are points (a trackpad), not lines (a wheel).
+    public mutating func moved(dx: CGFloat, dy: CGFloat, precise: Bool) -> Bool {
+        travelled += (abs(dx) + abs(dy)) * (precise ? 1 : Self.lineHeight)
+        return travelled > Self.threshold
     }
 }
 

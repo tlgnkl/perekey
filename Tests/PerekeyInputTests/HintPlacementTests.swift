@@ -8,6 +8,8 @@ import Testing
     let visible = CGRect(x: 0, y: 0, width: 1000, height: 800)
     let size = CGSize(width: 200, height: 30)
 
+    // MARK: - The dictation HUD: below the caret, always somewhere
+
     @Test func belowTheCaret() {
         let caret = CGRect(x: 300, y: 400, width: 0, height: 16)
         let origin = HintPlacement.origin(size: size, caret: caret, visible: visible)
@@ -41,11 +43,6 @@ import Testing
         #expect(origin.y == max(0, 800 - 780 - HintPlacement.margin))
     }
 
-    @Test func fallbackIsTopRight() {
-        let origin = HintPlacement.fallbackOrigin(size: size, visible: visible)
-        #expect(origin == CGPoint(x: 1000 - 200 - 12, y: 800 - 30 - HintPlacement.margin))
-    }
-
     @Test func convertsAXCoordinates() {
         let rect = CaretLocator.appKitRect(fromAX: CGRect(x: 10, y: 100, width: 2, height: 20), primaryHeight: 900)
         #expect(rect == CGRect(x: 10, y: 780, width: 2, height: 20))
@@ -75,70 +72,94 @@ import Testing
         #expect(other.x == 1700 && other.y == -152)
     }
 
-    // MARK: - Caret against the field
+    // MARK: - The hint: above the line, or not at all
 
     private func overlaps(_ origin: CGPoint, _ rect: CGRect) -> Bool {
         CGRect(origin: origin, size: size).intersects(rect)
     }
 
-    @Test func caretInsideTheFieldChangesNothing() {
+    private func place(caret: CGRect?, field: CGRect?, visible: CGRect? = nil) -> HintPlacement.Placement? {
+        HintPlacement.place(size: size, anchor: CaretAnchor(caret: caret, field: field), visible: visible ?? self.visible)
+    }
+
+    @Test func theHintSitsAboveTheLine() throws {
         let caret = CGRect(x: 300, y: 400, width: 0, height: 16)
-        let field = CGRect(x: 100, y: 390, width: 600, height: 40)
-        let placement = HintPlacement.place(size: size, anchor: CaretAnchor(caret: caret, field: field), visible: visible)
-        #expect(placement.origin == HintPlacement.origin(size: size, caret: caret, visible: visible))
+        let placement = try #require(place(caret: caret, field: CGRect(x: 100, y: 100, width: 600, height: 600)))
+        #expect(placement.origin == CGPoint(x: 290, y: 416 + HintPlacement.gap))
         #expect(placement.rule == .caret)
     }
 
-    @Test func caretShiftedAboveTheFieldAnchorsToTheField() {
+    @Test func theHintGoesBelowTheTopLineOfTheScreen() throws {
+        let caret = CGRect(x: 300, y: 780, width: 0, height: 16)
+        let placement = try #require(place(caret: caret, field: nil))
+        #expect(placement.origin.y == 780 - HintPlacement.gap - size.height)
+        #expect(placement.rule == .flipped)
+    }
+
+    @Test func caretOutsideTheFieldAnchorsToTheField() throws {
         // The app reports the caret a line too high.
         let field = CGRect(x: 100, y: 120, width: 600, height: 40)
-        let caret = CGRect(x: 300, y: 170, width: 0, height: 16)
-        let placement = HintPlacement.place(size: size, anchor: CaretAnchor(caret: caret, field: field), visible: visible)
+        let placement = try #require(place(caret: CGRect(x: 300, y: 170, width: 0, height: 16), field: field))
         #expect(placement.rule == .field)
-        #expect(placement.origin.y == field.minY - HintPlacement.gap - size.height)
-        #expect(!overlaps(placement.origin, field))
-        #expect(placement.origin.x == 290)
-    }
-
-    @Test func fieldAtTheBottomPutsTheHintAbove() {
-        let field = CGRect(x: 100, y: 10, width: 600, height: 40)
-        let caret = CGRect(x: 300, y: 60, width: 0, height: 16)
-        let placement = HintPlacement.place(size: size, anchor: CaretAnchor(caret: caret, field: field), visible: visible)
-        #expect(placement.rule == .flipped)
-        #expect(placement.origin.y == field.maxY + HintPlacement.gap)
+        #expect(placement.origin == CGPoint(x: 290, y: field.maxY + HintPlacement.gap))
         #expect(!overlaps(placement.origin, field))
     }
 
-    @Test func caretOutsideTheFieldSpanTakesTheFieldEdge() {
+    @Test func caretOutsideTheFieldSpanTakesTheFieldEdge() throws {
         let field = CGRect(x: 100, y: 400, width: 200, height: 40)
-        let caret = CGRect(x: 900, y: 600, width: 0, height: 16)
-        let placement = HintPlacement.place(size: size, anchor: CaretAnchor(caret: caret, field: field), visible: visible)
+        let placement = try #require(place(caret: CGRect(x: 900, y: 600, width: 0, height: 16), field: field))
         #expect(placement.origin.x == field.minX)
     }
 
-    @Test func caretWithinTheToleranceIsTrusted() {
+    @Test func caretWithinTheToleranceIsTrusted() throws {
         let field = CGRect(x: 100, y: 400, width: 600, height: 40)
-        let caret = CGRect(x: 300, y: 399, width: 0, height: 16)
-        let placement = HintPlacement.place(size: size, anchor: CaretAnchor(caret: caret, field: field), visible: visible)
+        let placement = try #require(place(caret: CGRect(x: 300, y: 399, width: 0, height: 16), field: field))
         #expect(placement.rule == .caret)
     }
 
-    @Test func caretBelowTheVisibleFrameNeverEndsOnItsLine() {
-        // Case B: the caret is under the visible frame; the clamp used to push the hint onto it.
-        let visible = CGRect(x: 0, y: 100, width: 1000, height: 700)
-        let caret = CGRect(x: 300, y: 90, width: 0, height: 16)
-        let placement = HintPlacement.place(size: size, anchor: CaretAnchor(caret: caret, field: nil), visible: visible)
-        #expect(!overlaps(placement.origin, caret))
-        #expect(placement.rule == .flipped)
+    @Test func withoutACaretTheHintSitsAtTheEdgeOfTheField() throws {
+        // A chat's message field, three lines high.
+        let field = CGRect(x: 100, y: 10, width: 600, height: 60)
+        let placement = try #require(place(caret: nil, field: field))
+        #expect(placement.origin == CGPoint(x: 100, y: 70 + HintPlacement.gap))
+        #expect(placement.rule == .field)
     }
 
-    @Test func tightSpaceGoesPastTheMarginNotOverTheLine() {
+    @Test func withoutACaretATallFieldGetsNoHint() {
+        #expect(place(caret: nil, field: CGRect(x: 100, y: 100, width: 600, height: 500)) == nil)
+    }
+
+    @Test func aMadeUpFieldGetsNoHint() {
+        // Empty, one point in the corner, beside the screen; a caret elsewhere does not help.
+        for field in [CGRect.zero, CGRect(x: 0, y: 799, width: 1, height: 1), CGRect(x: 1200, y: 300, width: 300, height: 40)] {
+            #expect(place(caret: nil, field: field) == nil)
+            #expect(place(caret: CGRect(x: 300, y: 400, width: 0, height: 16), field: field) == nil)
+        }
+    }
+
+    @Test func aWrongCaretDoesNotPickTheScreen() {
+        let field = CGRect(x: 1200, y: 300, width: 300, height: 40)
+        let wrong = CaretAnchor(caret: CGRect(x: 0, y: 0, width: 0, height: 16), field: field)
+        #expect(HintPlacement.screenPoint(of: wrong) == CGPoint(x: 1350, y: 320))
+        let right = CaretAnchor(caret: CGRect(x: 1210, y: 310, width: 0, height: 16), field: field)
+        #expect(HintPlacement.screenPoint(of: right) == CGPoint(x: 1210, y: 318))
+    }
+
+    @Test func nothingKnownIsNoHint() {
+        #expect(place(caret: nil, field: nil) == nil)
+    }
+
+    @Test func noRoomBesideTheLineIsNoHint() {
+        let visible = CGRect(x: 0, y: 0, width: 1000, height: 60)
+        #expect(place(caret: CGRect(x: 300, y: 20, width: 0, height: 20), field: nil, visible: visible) == nil)
+    }
+
+    @Test func tightSpaceGoesPastTheMarginNotOverTheLine() throws {
         // Above the line the hint fits the frame but not the margin; below it nothing fits.
         let visible = CGRect(x: 0, y: 0, width: 1000, height: 80)
-        let caret = CGRect(x: 300, y: 8, width: 0, height: 20)
-        let small = CGSize(width: 200, height: 40)
-        let placement = HintPlacement.place(size: small, anchor: CaretAnchor(caret: caret, field: nil), visible: visible)
-        #expect(!CGRect(origin: placement.origin, size: small).intersects(caret))
+        let caret = CGRect(x: 300, y: 20, width: 0, height: 20)
+        let placement = try #require(place(caret: caret, field: nil, visible: visible))
+        #expect(!overlaps(placement.origin, caret))
         #expect(placement.rule == .fallback)
         #expect(placement.origin.y == caret.maxY + HintPlacement.gap)
     }

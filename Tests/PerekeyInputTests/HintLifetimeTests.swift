@@ -5,94 +5,46 @@ import Testing
 @testable import PerekeyInput
 
 @Suite struct HintLifetimeTests {
-    private func type(_ word: String, into life: inout HintLifetime, at start: Double, step: Double = 0.1) -> Double {
-        var now = start
-        for character in word {
-            let key = HintKey.classify(keyCode: 0, character: character, isShortcut: false)
-            life.record(key, at: now)
-            now += step
-        }
-        return now
-    }
-
-    @Test func goesAfterThreeIdleSeconds() {
+    @Test func goesAfterThreeSeconds() {
         let life = HintLifetime(now: 10)
         #expect(!life.isExpired(at: 12.9))
         #expect(life.isExpired(at: 13))
     }
 
-    @Test func everyKeyPressExtendsTheWait() {
-        var life = HintLifetime(now: 0)
-        life.record(.wordCharacter, at: 2)
-        #expect(!life.isExpired(at: 4.9))
-        #expect(life.isExpired(at: 5))
-    }
-
-    @Test func goesWhenTheNextWordIsTypedInFull() {
-        var life = HintLifetime(now: 0)
-        let now = type("привет", into: &life, at: 0.5)
-        #expect(!life.isExpired(at: now))
-        life.record(.wordBoundary, at: now)
-        #expect(life.isExpired(at: now))
-    }
-
-    @Test func aBoundaryWithoutAWordDoesNotCount() {
-        var life = HintLifetime(now: 0)
-        life.record(.wordBoundary, at: 0.2)
-        life.record(.wordBoundary, at: 0.3)
-        #expect(!life.isExpired(at: 0.4))
-    }
-
-    @Test func deletingTheWordTakesTheCountBack() {
-        var life = HintLifetime(now: 0)
-        life.record(.wordCharacter, at: 0.1)
-        life.record(.delete, at: 0.2)
-        life.record(.wordBoundary, at: 0.3)
-        #expect(!life.isExpired(at: 0.4))
-    }
-
-    @Test func shortcutsAndArrowsOnlyKeepItAlive() {
-        var life = HintLifetime(now: 0)
-        life.record(.other, at: 2)
-        #expect(!life.isExpired(at: 4))
-    }
-
-    @Test func hoverHoldsTheHint() {
+    @Test func hoverStopsTheClock() {
         var life = HintLifetime(now: 0)
         life.setHovering(true, at: 1)
-        #expect(!life.isExpired(at: 60))
-        life.setHovering(false, at: 60)
+        #expect(!life.isExpired(at: 9))
+        life.setHovering(false, at: 9)
         // Two seconds were left when the pointer arrived.
-        #expect(!life.isExpired(at: 61.9))
-        #expect(life.isExpired(at: 62))
+        #expect(!life.isExpired(at: 10.9))
+        #expect(life.isExpired(at: 11))
     }
 
-    @Test func aFinishedWordEndsItEvenUnderThePointer() {
+    @Test func aPointerLeftOnTheHintDoesNotKeepItForGood() {
         var life = HintLifetime(now: 0)
-        life.setHovering(true, at: 0.5)
-        life.record(.wordCharacter, at: 1)
-        #expect(!life.isExpired(at: 1.05))
-        life.record(.wordBoundary, at: 1.1)
-        #expect(life.isExpired(at: 1.2))
+        life.setHovering(true, at: 1)
+        #expect(!life.isExpired(at: 12.9))
+        #expect(life.isExpired(at: 13))
     }
 
-    @Test func aKeyWhileHoveredRestoresTheFullWait() {
+    @Test func allVisitsOfThePointerShareOneLimit() {
         var life = HintLifetime(now: 0)
-        life.setHovering(true, at: 2.5)
-        life.record(.other, at: 3)
-        life.setHovering(false, at: 10)
+        life.setHovering(true, at: 1)
+        life.setHovering(false, at: 9)
+        life.setHovering(true, at: 10)
+        // Eight of the ten seconds are used: the deadline is 11 and 2 are left.
         #expect(!life.isExpired(at: 12.9))
         #expect(life.isExpired(at: 13))
     }
 
     @Test func restartCountsFromScratch() {
         var life = HintLifetime(now: 0)
-        life.record(.wordCharacter, at: 0.1)
-        life.record(.wordBoundary, at: 0.2)
-        #expect(life.isExpired(at: 0.3))
-        life.restart(at: 1)
-        #expect(!life.isExpired(at: 3.9))
-        #expect(life.isExpired(at: 4))
+        life.setHovering(true, at: 1)
+        life.setHovering(false, at: 2)
+        life.restart(at: 5)
+        #expect(!life.isExpired(at: 7.9))
+        #expect(life.isExpired(at: 8))
     }
 
     @Test func holdKeepsTheHintForTheReader() {
@@ -102,18 +54,52 @@ import Testing
         #expect(life.isExpired(at: 11))
         // A hold never shortens the wait.
         var longer = HintLifetime(now: 0)
-        longer.record(.other, at: 20)
-        longer.hold(for: 1, at: 20)
-        #expect(!longer.isExpired(at: 22.9))
+        longer.hold(for: 1, at: 0.5)
+        #expect(!longer.isExpired(at: 2.9))
     }
 
-    @Test func holdAlsoLengthensWhatTheHoverFroze() {
+    @Test func holdUnderThePointerGivesTheLimitBack() {
         var life = HintLifetime(now: 0)
-        life.setHovering(true, at: 2.5)
-        life.hold(for: 10, at: 2.6)
-        life.setHovering(false, at: 5)
-        #expect(!life.isExpired(at: 14.9))
-        #expect(life.isExpired(at: 15))
+        life.setHovering(true, at: 2)
+        life.hold(for: 10, at: 10)
+        #expect(!life.isExpired(at: 29.9))
+        #expect(life.isExpired(at: 30))
+    }
+
+    @Test func aHintWaitsForAPauseInTyping() {
+        let pause = HintPause(survivesKeys: false, now: 5)
+        #expect(pause.showAt == 5 + HintPause.quiet)
+    }
+
+    @Test func aKeyDropsAWaitingHint() {
+        var pause = HintPause(survivesKeys: false, now: 5)
+        let waits = pause.typed(at: 5.1)
+        #expect(!waits)
+    }
+
+    @Test func aKeyPutsAWaitingQuestionOff() {
+        var pause = HintPause(survivesKeys: true, now: 0)
+        var waits = pause.typed(at: 0.2)
+        #expect(waits)
+        #expect(pause.showAt == 0.2 + HintPause.quiet)
+        waits = pause.typed(at: 9.9)
+        #expect(waits)
+        // Nobody stops to answer it: the word waits in Settings → Words.
+        waits = pause.typed(at: 10)
+        #expect(!waits)
+    }
+
+    @Test func restingFingersAreNoScroll() {
+        var scroll = HintScroll()
+        let moves: [(CGFloat, CGFloat)] = [(0, 0), (1, -2), (0, -6)]
+        let moved = moves.map { scroll.moved(dx: $0.0, dy: $0.1, precise: true) }
+        #expect(moved == [false, false, true])
+    }
+
+    @Test func oneNotchOfAWheelIsAScroll() {
+        var scroll = HintScroll()
+        let moved = scroll.moved(dx: 0, dy: 1, precise: false)
+        #expect(moved)
     }
 
     private func on(_ hover: inout HintHover, _ pointer: CGPoint, _ bubble: CGRect) -> Bool {
@@ -141,23 +127,6 @@ import Testing
         var hover = HintHover(pointer: CGPoint(x: 100, y: 100))
         let bubble = CGRect(x: 80, y: 90, width: 200, height: 30)
         #expect(on(&hover, CGPoint(x: 140, y: 105), bubble))
-    }
-
-    @Test func classifiesKeys() {
-        func kind(_ code: UInt16, _ character: Character?, shortcut: Bool = false) -> HintKey {
-            HintKey.classify(keyCode: code, character: character, isShortcut: shortcut)
-        }
-        #expect(kind(0, "a") == .wordCharacter)
-        #expect(kind(0, "я") == .wordCharacter)
-        #expect(kind(18, "1") == .wordCharacter)
-        #expect(kind(49, " ") == .wordBoundary)
-        #expect(kind(43, ",") == .wordBoundary)
-        #expect(kind(36, "\r") == .wordBoundary)
-        #expect(kind(48, "\t") == .wordBoundary)
-        #expect(kind(51, nil) == .delete)
-        #expect(kind(123, nil) == .other)
-        #expect(kind(0, "a", shortcut: true) == .other)
-        #expect(kind(122, nil) == .other)
     }
 }
 

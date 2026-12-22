@@ -13,6 +13,12 @@ import SwiftUI
 /// `hide` with strings and closures. A new hint while one shows glides to its
 /// place and morphs; the panel is the union of the two bubbles meanwhile, and
 /// SwiftUI animates the bubble inside it.
+///
+/// A hint comes up when the user stops typing (`HintPause`) and goes with
+/// whatever the user does next: a key, a click, a scroll, another app. Left
+/// alone, it goes by the clock (`HintLifetime`). With no place near the text
+/// (`HintPlacement.place`) it does not show; the menu bar capsule glows for
+/// every correction anyway.
 @MainActor
 final class HintController {
     private static let tick: TimeInterval = 0.1
@@ -29,7 +35,21 @@ final class HintController {
     private var timer: Timer?
     private var lifetime = HintLifetime(now: 0)
     private var hover = HintHover(pointer: .zero)
-    private var keyMonitor: Any?
+    private var scroll = HintScroll()
+    /// The hint that waits for the user to stop typing.
+    private var pause: HintPause?
+    /// The caret is being looked up for the next hint: the old one's clock may
+    /// not end it now, or it would take the next one along.
+    private var locating = false
+    /// When the latest hint was asked for. What the user did before that, the
+    /// space that ended the corrected word above all, does not close it.
+    private var askedAt: Double = 0
+    /// The caret of the hint whose button is being handled: what the button
+    /// says next shows in the same place.
+    private var pressedCaret: CaretAnchor?
+    private var monitors: [Any] = []
+    /// Bumped by every hint that shows, so that a late exit leaves it alone.
+    private var showings = 0
     private var currentAction: (() -> Void)?
     private var publishedButtonFrame: CGRect?
     /// The bubble's target in screen coordinates (bottom-left origin).
@@ -44,6 +64,12 @@ final class HintController {
 
     init() {
         model.onButtonFrameChange = { [weak self] in self?.publishButtonFrame() }
+        // Both live as long as the app, as the controller does.
+        for name in [NSWorkspace.didActivateApplicationNotification, NSWorkspace.activeSpaceDidChangeNotification] {
+            NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.close() }
+            }
+        }
     }
 
     /// After a correction: `original` struck out, `replacement` underlined, an
@@ -105,8 +131,7 @@ final class HintController {
         alwaysFixAction = nil
         forgetAction = nil
         answerAction = nil
-        generation += 1
-        dismiss()
+        close()
     }
 
     // MARK: -
@@ -117,13 +142,59 @@ final class HintController {
         generation += 1
         let mine = generation
         currentAction = action
+        askedAt = Self.now
+        scroll = HintScroll()
+        pause = nil
+        locating = false
         if case .question = content {} else { answerAction = nil }
+        if let pressedCaret {
+            place(content, anchor: pressedCaret, expanded: false)
+            return
+        }
+        startMonitors()
+        // The user has stopped typing already if a hint shows: a key closes it.
+        guard !(panel?.isVisible == true && model.visible) else {
+            locate(content, generation: mine)
+            return
+        }
+        var survivesKeys = false
+        if case .question = content { survivesKeys = true }
+        pause = HintPause(survivesKeys: survivesKeys, now: askedAt)
+        waitOut(content, generation: mine)
+    }
+
+    /// Shows the hint once its pause is over.
+    private func waitOut(_ content: HintContent, generation mine: Int) {
+        Task { @MainActor [weak self] in
+            while let self, self.generation == mine, let pause = self.pause {
+                let left = pause.showAt - Self.now
+                guard left > 0 else { return self.locate(content, generation: mine) }
+                try? await Task.sleep(for: .seconds(left))
+            }
+        }
+    }
+
+    /// Asks for the caret only now: the user may have typed on since the edit.
+    private func locate(_ content: HintContent, generation mine: Int) {
+        locating = true
+        let asked = pause
         locator.anchor { [weak self] anchor in
             Task { @MainActor in
                 guard let self, self.generation == mine else { return }
+                self.locating = false
+                // A question outlives a key pressed during the lookup: wait again.
+                if self.pause != asked { return self.waitOut(content, generation: mine) }
+                self.pause = nil
                 self.place(content, anchor: anchor, expanded: false)
             }
         }
+    }
+
+    /// Runs a button's action; a hint it asks for shows where this one is.
+    private func press(_ action: (() -> Void)?) {
+        pressedCaret = lastCaret
+        action?()
+        pressedCaret = nil
     }
 
     /// «Why?» was pressed: the explanation opens under the line, and the hint
@@ -135,30 +206,32 @@ final class HintController {
     }
 
     private func place(_ content: HintContent, anchor: CaretAnchor?, expanded: Bool) {
+        // The size the new content needs, from a copy laid out off screen.
+        let measured = HintModel(content: content)
+        measured.expanded = expanded
+        let size = NSHostingView(rootView: HintBubbleContent(model: measured, action: {})).fittingSize
+
+        let visible = anchor.flatMap(HintPlacement.screenPoint(of:)).flatMap(screen(containing:))?.visibleFrame
+        let placement = anchor.flatMap { anchor in
+            visible.flatMap { HintPlacement.place(size: size, anchor: anchor, visible: $0) }
+        }
+        HintPlacement.log(bundleID: NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
+                          anchor: anchor, visible: visible, placement: placement)
+        guard let target = placement?.origin else {
+            // An explanation with no room leaves the line it would open under.
+            if !expanded { close() }
+            return
+        }
+
         let panel = self.panel ?? makePanel()
         self.panel = panel
+        showings += 1
         let wasVisible = panel.isVisible && model.visible
         // The same hint, grown: no new strip, no new clock.
         let opens = expanded && wasVisible
         lastCaret = anchor
         buttonActive = true
 
-        // The size the new content needs, from a copy laid out off screen.
-        let measured = HintModel(content: content)
-        measured.expanded = expanded
-        let size = NSHostingView(rootView: HintBubbleContent(model: measured, action: {})).fittingSize
-
-        let target: CGPoint
-        if let anchor, let screen = screen(containing: CGPoint(x: anchor.caret.midX, y: anchor.caret.midY)) {
-            let placement = HintPlacement.place(size: size, anchor: anchor, visible: screen.visibleFrame)
-            HintPlacement.log(bundleID: NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
-                              anchor: anchor, visible: screen.visibleFrame, placement: placement)
-            target = placement.origin
-        } else {
-            let screen = screen(containing: NSEvent.mouseLocation) ?? NSScreen.main ?? NSScreen.screens.first
-            guard let screen else { return }
-            target = HintPlacement.fallbackOrigin(size: size, visible: screen.visibleFrame)
-        }
         let newBubble = CGRect(origin: target, size: size)
         let inset = HintMetrics.shadowInset
         remainingGlide += 1
@@ -213,9 +286,9 @@ final class HintController {
             lifetime = HintLifetime(now: Self.now)
             hover = HintHover(pointer: NSEvent.mouseLocation)
         }
-        // A question takes longer to read than a notice; a word typed on still closes it.
+        // A question takes longer to read than a notice.
         if case .question = content { lifetime.hold(for: Self.questionSeconds, at: Self.now) }
-        startKeyMonitor()
+        startMonitors()
         startTimer()
         publishButtonFrame()
     }
@@ -268,6 +341,14 @@ final class HintController {
         onButtonFrame?(frame)
     }
 
+    /// Takes the hint away, shown or still waiting.
+    private func close() {
+        generation += 1
+        pause = nil
+        locating = false
+        dismiss()
+    }
+
     private func dismiss() {
         // A glide or a delayed strip still on its way must not run on a hiding panel.
         remainingGlide += 1
@@ -275,17 +356,17 @@ final class HintController {
         model.strip.rest(at: 1, style: model.strip.style)
         timer?.invalidate()
         timer = nil
-        stopKeyMonitor()
+        stopMonitors()
         currentAction = nil
         buttonActive = false
         publishButtonFrame()
         guard let panel, panel.isVisible else { return }
         setVisible(false)
-        let mine = generation
+        let mine = showings
         // Closes after the .2 s exit unless something new came in meanwhile.
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(Self.reduceMotion ? 20 : 220))
-            guard let self, self.generation == mine, !self.model.visible else { return }
+            guard let self, self.showings == mine else { return }
             self.panel?.orderOut(nil)
         }
     }
@@ -304,52 +385,66 @@ final class HintController {
 
     // MARK: - Lifetime
 
-    /// Key presses elsewhere tell the timer how the user types. Installed only
-    /// while the hint shows. Only the kind of key is kept, in memory, never
-    /// the character.
-    private func startKeyMonitor() {
-        guard keyMonitor == nil else { return }
-        keyMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            // Perekey's own retype and the replay of held keys are no typing of
-            // the user's now: the second word of «ghbdtn vbh » would end its hint.
+    /// Keys, clicks and scrolls, in other apps and in Perekey's own windows (the
+    /// onboarding demo). Installed only while a hint shows or waits. Nothing
+    /// about a key is read but whether it is the user's own.
+    private func startMonitors() {
+        guard monitors.isEmpty else { return }
+        let actions: NSEvent.EventTypeMask = [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel]
+        monitors = [
+            NSEvent.addGlobalMonitorForEvents(matching: actions) { [weak self] event in
+                MainActor.assumeIsolated { self?.userDid(event) }
+            },
+            NSEvent.addLocalMonitorForEvents(matching: actions) { [weak self] event in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    // The hint's own buttons.
+                    if event.type == .keyDown || event.window !== self.panel { self.userDid(event) }
+                }
+                return event
+            },
+        ].compactMap(\.self)
+    }
+
+    private func stopMonitors() {
+        monitors.forEach(NSEvent.removeMonitor)
+        monitors = []
+    }
+
+    private func userDid(_ event: NSEvent) {
+        // The key that caused the hint can arrive here after it.
+        guard event.timestamp > askedAt else { return }
+        switch event.type {
+        case .keyDown:
+            // Perekey's own retype is no typing of the user's. The replay of a key
+            // held back during it is; one replayed before this hint is older than it.
             if let cgEvent = event.cgEvent,
-               SyntheticMark(userData: cgEvent.getIntegerValueField(.eventSourceUserData)) != nil
-            {
-                return
-            }
-            let key = HintKey.classify(keyCode: event.keyCode, character: event.characters?.first,
-                                       isShortcut: !event.modifierFlags.intersection([.command, .control]).isEmpty)
-            MainActor.assumeIsolated { self?.keyPressed(key) }
+               let mark = SyntheticMark(userData: cgEvent.getIntegerValueField(.eventSourceUserData)),
+               mark != .replayed { return }
+            if pause?.typed(at: Self.now) == true { return }
+        case .scrollWheel:
+            guard scroll.moved(dx: event.scrollingDeltaX, dy: event.scrollingDeltaY,
+                               precise: event.hasPreciseScrollingDeltas) else { return }
+        default:
+            break
         }
-    }
-
-    private func stopKeyMonitor() {
-        if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
-        keyMonitor = nil
-    }
-
-    private func keyPressed(_ key: HintKey) {
-        lifetime.record(key, at: Self.now)
-        expireIfDone()
+        close()
     }
 
     private func startTimer() {
         timer?.invalidate()
-        timer = Timer.scheduledTimer(withTimeInterval: Self.tick, repeats: true) { [weak self] _ in
+        let timer = Timer(timeInterval: Self.tick, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.step() }
         }
+        // `.common`: an open menu or a drag in Perekey must not stop the clock.
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
     }
 
     private func step() {
         let now = Self.now
         lifetime.setHovering(hover.isHovering(pointer: NSEvent.mouseLocation, bubble: bubbleScreen), at: now)
-        expireIfDone()
-    }
-
-    private func expireIfDone() {
-        guard lifetime.isExpired(at: Self.now) else { return }
-        generation += 1
-        dismiss()
+        if !locating, lifetime.isExpired(at: now) { close() }
     }
 
     private func screen(containing point: CGPoint) -> NSScreen? {
@@ -360,15 +455,19 @@ final class HintController {
         let view = HintView(model: model, action: { [weak self] in
             guard let self else { return }
             let action = self.currentAction
-            self.hide()
-            action?()
-        }, explain: { [weak self] in self?.explain() }, alwaysFix: { [weak self] in self?.alwaysFixAction?() },
+            self.press {
+                self.hide()
+                action?()
+            }
+        }, explain: { [weak self] in self?.explain() }, alwaysFix: { [weak self] in self?.press(self?.alwaysFixAction) },
         answer: { [weak self] choice in
             guard let self else { return }
             let action = self.answerAction
-            self.hide()
-            action?(choice)
-        }, forget: { [weak self] in self?.forgetAction?() })
+            self.press {
+                self.hide()
+                action?(choice)
+            }
+        }, forget: { [weak self] in self?.press(self?.forgetAction) })
         return HintPanel(rootView: view, model: model)
     }
 }

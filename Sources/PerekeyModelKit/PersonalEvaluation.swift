@@ -322,14 +322,17 @@ public struct PersonalEvaluation {
                 if let typo = typo() { distinct.insert(typo) }
             }
             typos += distinct.sorted().map { ($0, language) }
-            // As typos come: a frequent word's typo may come again.
             attempts = 0
             var stream: [(String, String)] = []
             while stream.count < count * 10, attempts < count * 200 {
                 attempts += 1
                 if let typo = typo() { stream.append((typo, language)) }
             }
-            streamTypos += stream
+            // Each typo once, as the gate says. Two hundred words give the same
+            // typo again and again; one drawn five times ("donw") is a word to
+            // the lexicon by its own rule: the known limit below, not poison.
+            var seen: Set<String> = []
+            streamTypos += stream.filter { seen.insert($0.0).inserted }
         }
         let streamDays = { (index: Int, total: Int) in index * 30 / max(total, 1) }
         let gated = [
@@ -337,7 +340,7 @@ public struct PersonalEvaluation {
                    days: { _ in Self.poisonDays }, classifier: classifier),
             poison("(b) random strings, each once over 30 days", streamStrings, wrongLayout: false,
                    days: { [streamDays($0, streamStrings.count)] }, classifier: classifier),
-            poison("(c) typos of known words, each as it comes over 30 days", streamTypos, wrongLayout: false,
+            poison("(c) typos of known words, each once over 30 days", streamTypos, wrongLayout: false,
                    days: { [streamDays($0, streamTypos.count)] }, classifier: classifier),
         ]
         let limits = [

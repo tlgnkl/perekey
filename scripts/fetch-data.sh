@@ -188,6 +188,15 @@ for s in servers:
 
 download() { # url dest
     curl_get "$1" "$2" && return 0
+    # A snapshot can go missing (404) while the live file is still the same one.
+    # The hash is checked as always: once the live file moves on, the fetch fails.
+    if [[ "$1" == "$WAYBACK"/*id_/https://* ]]; then
+        local live="${1#"$WAYBACK"/*id_/}"
+        echo "retry   the snapshot failed, trying $live" >&2
+        rm -f "$2"
+        curl_get "$live" "$2"
+        return
+    fi
     [[ "$1" == https://archive.org/download/*/* ]] || return 1
     echo "retry   $1 failed, trying archive.org replicas" >&2
     local replica

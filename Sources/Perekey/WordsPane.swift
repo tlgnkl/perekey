@@ -168,6 +168,11 @@ struct WordsPane: View {
                                       learned: learned, at: now))
     }
 
+    private func forget(_ item: LearnedWord) {
+        store.update { $0.words.forget(item.word, app: item.app) }
+        journal(LearningJournal.Entry(forgot: item, at: Date().timeIntervalSince1970))
+    }
+
     private func journal(_ entry: LearningJournal.Entry) {
         do {
             try learningJournal.append(entry)
@@ -212,7 +217,7 @@ struct WordsPane: View {
                                     Button("Everywhere") { learnEverywhere(item) }
                                         .buttonStyle(.pkLink)
                                 }
-                                Button("Forget") { store.update { $0.words.forget(item.word, app: item.app) } }
+                                Button("Forget") { forget(item) }
                                     .buttonStyle(.pkLink)
                             }
                         }

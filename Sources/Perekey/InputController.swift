@@ -571,9 +571,16 @@ final class InputController {
     private func confirmLearned(_ learned: LearnedWord) {
         guard store.settings.caretHint != .off else { return }
         hint.showLearned(word: learned.word) { [weak self] in
-            self?.store.update { $0.words.forget(learned.word, app: learned.app) }
+            self?.forget(learned)
             self?.hint.hide()
         }
+    }
+
+    /// «Forget» on the hint. The journal gets the entry as it stands now, if it is still there.
+    private func forget(_ learned: LearnedWord) {
+        guard let entry = store.settings.words.learned.first(where: { $0.id == learned.id }) else { return }
+        store.update { $0.words.forget(entry.word, app: entry.app) }
+        journal(LearningJournal.Entry(forgot: entry, at: Date().timeIntervalSince1970))
     }
 
     /// The user's answer to a `LearningQuestion`. Returns the word learned, if any.
@@ -592,10 +599,13 @@ final class InputController {
     /// learned for this app. `app` is the focus the machine saw, as for the undos.
     private func unlearn(_ original: String, _ text: String, app: String?) {
         guard !isDemo(original, text) else { return }
+        let before = store.settings.words.learned
         var unlearned: Unlearned?
         store.update { unlearned = $0.words.unlearn(typed: original, retyped: text, app: app) }
         guard let unlearned else { return }
-        journal(LearningJournal.Entry(unlearned: unlearned, app: app, at: Date().timeIntervalSince1970))
+        let learnedTime = before.first { $0.word == unlearned.word && $0.app == unlearned.app }?.lastUndoneAt
+        journal(LearningJournal.Entry(unlearned: unlearned, app: app, learnedTime: learnedTime,
+                                      at: Date().timeIntervalSince1970))
         onUnlearned?(unlearned)
     }
 

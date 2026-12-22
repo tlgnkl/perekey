@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-/// The shadow journal of learning: every counted undo, answer and unlearned
-/// word, to tune `LearningOptions` on real use. It stays on this Mac
+/// The shadow journal of learning: every counted undo, answer, unlearned and
+/// forgotten word, to tune `LearningOptions` on real use. It stays on this Mac
 /// (`LearningJournalFile`) and holds no word: the channel, what came after
 /// the undo, the classifier's facts, the evidence and the outcome, the
 /// app's bundle ID and the time. It keeps the latest `capacity` entries.
@@ -27,6 +27,8 @@ public struct LearningJournal: Hashable, Sendable, Codable {
             case answer
             /// A learned word was retyped by hand and forgotten (`WordRules.unlearn`).
             case unlearn
+            /// The user pressed «Forget» on a learned word, in the hint or in Settings → Words.
+            case forget
         }
 
         public var event: Event
@@ -45,6 +47,9 @@ public struct LearningJournal: Hashable, Sendable, Codable {
         public var answer: LearningAnswer?
         /// The word was learned everywhere, by the answer or without one, or forgotten everywhere.
         public var everywhere: Bool?
+        /// `LearnedWord.lastUndoneAt` of the word unlearned or forgotten: the time of the entry that
+        /// learned it (an `undo` with the outcome `learned`, or an `answer`), unless it was undone again since.
+        public var learnedTime: Double?
 
         public init(undo report: UndoReport, step: LearningStep, at time: Double) {
             event = .undo
@@ -68,11 +73,21 @@ public struct LearningJournal: Hashable, Sendable, Codable {
             everywhere = learned.map { $0.app == nil }
         }
 
-        public init(unlearned: Unlearned, app: String?, at time: Double) {
+        public init(unlearned: Unlearned, app: String?, learnedTime: Double? = nil, at time: Double) {
             event = .unlearn
             self.time = time
             self.app = app
             everywhere = unlearned.app == nil
+            self.learnedTime = learnedTime
+        }
+
+        /// `app` is the one the word was learned for.
+        public init(forgot learned: LearnedWord, at time: Double) {
+            event = .forget
+            self.time = time
+            app = learned.app
+            everywhere = learned.app == nil
+            learnedTime = learned.lastUndoneAt
         }
     }
 }

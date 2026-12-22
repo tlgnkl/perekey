@@ -506,6 +506,21 @@ import Testing
         #expect(try JSONDecoder().decode(LearningJournal.self, from: JSONEncoder().encode(journal)) == journal)
     }
 
+    @Test func journalLinksAForgottenWordToTheEntryThatLearnedIt() throws {
+        var words = WordRules()
+        Self.count(Self.report(), in: &words)
+        let report = Self.report()
+        let taught = LearningJournal.Entry(undo: report, step: Self.count(report, in: &words, at: Self.day + 5),
+                                           at: Self.day + 5)
+        let forgot = LearningJournal.Entry(forgot: try #require(words.learned.first), at: Self.day + 60)
+        #expect(forgot.event == .forget && forgot.app == Self.textEdit && forgot.everywhere == false)
+        #expect(forgot.learnedTime == taught.time)
+        let journal = LearningJournal(entries: [taught, forgot])
+        let data = try JSONEncoder().encode(journal)
+        #expect(!String(decoding: data, as: UTF8.self).contains("jrtq"))
+        #expect(try JSONDecoder().decode(LearningJournal.self, from: data) == journal)
+    }
+
     @Test func journalOfTheOlderVersionReads() throws {
         let json = #"{"entries":[{"event":"undo","time":1,"app":"a","channel":"button","followUp":"none","threshold":2,"evidence":2,"outcome":"ask","oldRule":"learn"},{"event":"answer","time":2,"app":"a","answer":"no"}]}"#
         let journal = try JSONDecoder().decode(LearningJournal.self, from: Data(json.utf8))

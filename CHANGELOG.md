@@ -11,6 +11,23 @@ differently, what was fixed.
 
 ## [Unreleased]
 
+### Changed
+
+- **The correction hint keeps out of your way.** It now comes up when you
+  pause, not in the middle of fast typing, and sits above the line, where the
+  text you type next does not go. It closes as soon as you type, click, scroll
+  or switch apps: its Undo does nothing after that anyway.
+
+### Fixed
+
+- **The hint no longer appears in the corner of the screen.** When an app does
+  not say where the cursor is, the hint sits at the edge of the text field; if
+  that does not help either, it does not show, and the capsule in the menu bar
+  glows as for every correction.
+- **The hint no longer gets stuck.** Every key used to keep it for three more
+  seconds, and a pointer left over it kept it for good. Now it goes after three
+  seconds, and the pointer holds it for ten more at most.
+
 ## [0.3.0] - 2026-12-03
 
 ### Added

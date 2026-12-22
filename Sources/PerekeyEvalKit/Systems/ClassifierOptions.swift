@@ -33,6 +33,8 @@ public enum ClassifierOptions {
         "shortWordsCarried": { $0.shortWordsCarried = try count($1, "shortWordsCarried") },
         "typoWordRank": { $0.typoWordRank = try rank($1, "typoWordRank") },
         "typoWordGap": { $0.typoWordGap = try rank($1, "typoWordGap") },
+        "cyrillicPrefixBits": { $0.cyrillicPrefixBits = $1 },
+        "cyrillicEndBits": { $0.cyrillicEndBits = $1 },
     ]
 
     /// The names the table knows.

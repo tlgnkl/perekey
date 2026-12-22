@@ -72,6 +72,7 @@ enum CorrectionEdits {
 
     static func apply(_ kind: SuiteManifest.Correction.Kind, scenario: String, tokens: [ParsedToken], language: String,
                       weights: SuiteManifest.TypoWeights?, minLetters: Int? = nil, maxLetters: Int? = nil, firstWord: Bool = false,
+                      head: Int? = nil,
                       random: inout SplitMix64) -> Result<Edited, Drop>
     {
         let plain = tokens.map(\.text)
@@ -81,6 +82,7 @@ enum CorrectionEdits {
             guard let weights else { return .failure(.noTarget) }
             var typoOptions = TypoMaker.Options()
             if let minLetters { typoOptions.minLetters = minLetters }
+            typoOptions.head = head
             let eligible = plain.indices.filter {
                 let anatomy = Anatomy(plain[$0])
                 return (!firstWord || $0 == 0) && anatomy.isWord && anatomy.letters.count >= typoOptions.minLetters

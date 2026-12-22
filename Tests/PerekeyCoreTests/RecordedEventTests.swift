@@ -159,6 +159,8 @@ import Testing
         all.shortWordSentenceStart.toggle()
         all.shortWordsCarried += 1
         all.typoWordRank = 160
+        all.cyrillicPrefixBits = 30
+        all.cyrillicEndBits = 20
         #expect(try JSONDecoder().decode(Classifier.Options.self, from: JSONEncoder().encode(all)) == all)
         // An option added to `Classifier.Options` needs its key in the coding too.
         let keys = try JSONSerialization.jsonObject(with: JSONEncoder().encode(all)) as? [String: Any]
@@ -230,6 +232,8 @@ import Testing
         options.shortWordsCarried += 1
         options.typoWordRank += 1
         options.typoWordGap += 1
+        options.cyrillicPrefixBits += 1
+        options.cyrillicEndBits += 1
         let read = try JSONDecoder().decode(Classifier.Options.self, from: JSONEncoder().encode(options))
         #expect(read == options)
         let json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(options)) as? [String: Any]

@@ -18,6 +18,8 @@ enum TypoMaker {
         /// shorter word would only measure that rule. `Synthetic.typo` also
         /// takes four.
         var minLetters = 4
+        /// The slip touches one of the first `head` letters; anywhere when nil (`typos.head.*`).
+        var head: Int?
     }
 
     enum Kind: String, CaseIterable {
@@ -67,7 +69,7 @@ enum TypoMaker {
         }
         let alphabet = Array(lines.map(\.letters).joined())
         let kind = pick(weights, &random)
-        let index = Int(random.next() % UInt64(letters.count))
+        let index = Int(random.next() % UInt64(min(options.head ?? letters.count, letters.count)))
         switch kind {
         case .neighbor:
             let around = neighbours(of: letters[index], language: language)

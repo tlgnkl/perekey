@@ -11,6 +11,13 @@ differently, what was fixed.
 
 ## [Unreleased]
 
+### Added
+
+- **A rule that lets a word typed in a Russian layout wait for its end**, off
+  by default. A loanword or a typo at the start of a word ("ентити", "усдовие")
+  no longer jumps to English on the third letter with it on. It is measured in
+  docs/classifier.md and stays off: one of the quality bars is not met yet.
+
 ### Changed
 
 - **The correction hint keeps out of your way.** It now comes up when you

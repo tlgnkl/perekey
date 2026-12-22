@@ -11,6 +11,16 @@ differently, what was fixed.
 
 ## [Unreleased]
 
+### Changed
+
+- **A word you undo twice is remembered without a question.** Undo the
+  correction of the same word a second time in the same app, and Perekey
+  stops changing it there, shows «Remembered “word” · Forget» and lists it in
+  Settings → Words. A second app makes it everywhere. Before, it asked «Stop
+  changing “word”?» and learned nothing until you answered. A single undo can
+  still ask, «No» starts the count over, and words that were already waiting
+  for your answer are learned at your next undo, not by the update.
+
 ## [0.3.0] - 2026-12-03
 
 ### Added

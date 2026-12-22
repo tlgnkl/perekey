@@ -73,8 +73,8 @@ comes with a `.sha256` file:
   the selection in the other layout; press again to bring it back.
 - **Automatic switching.** A language model inside the app decides at the end
   of each word. One Backspace right after a correction undoes it. Undo the
-  same word a few times and Perekey asks whether to leave it alone in this
-  app or everywhere.
+  same word twice in an app and Perekey stops changing it there, says so and
+  offers to forget; in two apps, everywhere. After one undo it may ask.
 - **Typo fixes.** One-key typos such as `прривет` are fixed with the same undo.
 - **Languages.** Russian, English, Ukrainian and Belarusian, in any mix of
   installed layouts.

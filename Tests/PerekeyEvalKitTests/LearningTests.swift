@@ -295,8 +295,19 @@ import Testing
         #expect(none.totals.learnedWords == 0)
     }
 
-    @Test func aWordThatIsNotAnsweredStaysACandidate() throws {
+    @Test func aWordThatIsNotAnsweredIsLearnedAtTheSecondUndo() throws {
         let run = try LearningSimulation.run(Self.config { $0["answer"] = "never" })
+        #expect(run.words[0].keepInterventions == 2)
+        #expect(run.words[0].silent == true)
+        #expect(run.totals.asked == 1)
+        #expect(run.totals.learnedWords == 1)
+        #expect(run.totals.falseLearned == 0)
+    }
+
+    @Test func withoutLearningUnaskedAWordThatIsNotAnsweredStaysACandidate() throws {
+        var options = LearningOptions()
+        options.undosToLearn = 1000
+        let run = try LearningSimulation.run(Self.config({ $0["answer"] = "never" }, options: options))
         #expect(run.totals.learnedWords == 0)
         #expect(run.words[0].harmed == run.words[0].keep, "every keep token is switched")
         #expect(run.words[0].keepInterventions == run.words[0].keep)
@@ -541,9 +552,7 @@ import Testing
                                 facts: UndoFacts(kind: .layout, decision: nil))
         _ = rules.count(report, at: 100, day: 0)
         let step = rules.count(report, at: 160, day: 0)
-        #expect(step.outcome == .ask)
-        let question = try #require(step.question)
-        #expect(rules.answer(question, .everywhere, at: 160) != nil)
+        #expect(step.outcome == .learned && step.question == nil)
         #expect(rules.learned.map(\.word) == ["ghbdtn"])
     }
 }

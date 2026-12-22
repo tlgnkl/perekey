@@ -43,7 +43,7 @@ public struct LearningJournal: Hashable, Sendable, Codable {
         /// What one undo did before learning by evidence.
         public var oldRule: LearningStep.OldRule?
         public var answer: LearningAnswer?
-        /// The word was learned everywhere, by the answer, or forgotten everywhere.
+        /// The word was learned everywhere, by the answer or without one, or forgotten everywhere.
         public var everywhere: Bool?
 
         public init(undo report: UndoReport, step: LearningStep, at time: Double) {
@@ -57,6 +57,7 @@ public struct LearningJournal: Hashable, Sendable, Codable {
             evidence = step.evidence
             outcome = step.outcome
             oldRule = step.oldRule
+            everywhere = step.learned.map { $0.app == nil }
         }
 
         public init(answer: LearningAnswer, to question: LearningQuestion, learned: LearnedWord?, at time: Double) {

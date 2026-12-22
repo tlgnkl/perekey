@@ -532,8 +532,8 @@ final class InputController {
         }
     }
 
-    /// Counts an undone correction towards learning its word, and asks at the
-    /// threshold (docs/classifier.md, «Обучение»).
+    /// Counts an undone correction towards learning its word; at the threshold
+    /// the word is learned or asked about (docs/classifier.md, «Обучение»).
     private func countUndo(_ report: UndoReport) {
         // The onboarding demo undoes «ghbdtn» on purpose: that teaches nothing.
         guard !(appModes.isDemoFront && AppModeController.isDemoWord(report.word)) else { return }
@@ -544,6 +544,7 @@ final class InputController {
             step = $0.words.count(report, at: now.timeIntervalSince1970, day: Self.day(of: now), readings: readings)
         }
         journal(LearningJournal.Entry(undo: report, step: step, at: now.timeIntervalSince1970))
+        if let learned = step.learned { return confirmLearned(learned) }
         guard let question = step.question else { return }
         if let onLearningQuestion { onLearningQuestion(question) } else { ask(question) }
     }
@@ -562,6 +563,12 @@ final class InputController {
     /// The press on the question: record it, and confirm with «Forget» when the word was learned.
     func confirm(_ question: LearningQuestion, _ choice: LearningAnswer) {
         guard let learned = answer(question, choice) else { return }
+        confirmLearned(learned)
+    }
+
+    /// «Remembered “word” · Forget». With the hint off the word is learned in
+    /// silence: Settings → Words lists it.
+    private func confirmLearned(_ learned: LearnedWord) {
         guard store.settings.caretHint != .off else { return }
         hint.showLearned(word: learned.word) { [weak self] in
             self?.store.update { $0.words.forget(learned.word, app: learned.app) }

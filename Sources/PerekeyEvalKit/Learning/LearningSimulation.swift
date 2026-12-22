@@ -23,7 +23,7 @@ public struct LearningRun: Hashable, Sendable, Codable {
         public var accidents = 0
         /// Tokens left wrong in the text at the end of the message.
         public var leftWrong = 0
-        /// Undos that gave evidence, and questions asked.
+        /// Undos that gave evidence, and questions asked. A word learned without a question is in `learned` only.
         public var counted = 0
         public var asked = 0
         public var learned = 0
@@ -49,8 +49,9 @@ public struct LearningRun: Hashable, Sendable, Codable {
         /// Evidence points the word got from accidental Backspaces (a Backspace for the space that the
         /// person followed by typing on), the day bonus of such an undo included.
         public var accidentPoints = 0
-        /// The word was learned for the first time on points of accidental Backspaces: without them its
-        /// evidence was below the threshold at the question. This is a false learning (docs/eval.md).
+        /// The word was learned for the first time on accidental Backspaces: without them its evidence was
+        /// below the threshold, or, learned without a question, its undos below `undosToLearn`.
+        /// This is a false learning (docs/eval.md).
         public var learnedByAccident = false
         public var unlearned = 0
         /// Other tokens that needed a retype by hand because the word was learned.
@@ -103,8 +104,8 @@ public struct LearningRun: Hashable, Sendable, Codable {
 
 /// The days of a person with a personal vocabulary, typed on `InputMachine`
 /// with the learning loop of the app around it (docs/eval.md, «Обучение»):
-/// `Effect.undoSettled` → `WordRules.count` → the answer to the question by
-/// the policy of the manifest → `settingsChanged`; a retype by hand →
+/// `Effect.undoSettled` → `WordRules.count` → learned, or the answer to the
+/// question by the policy of the manifest → `settingsChanged`; a retype by hand →
 /// `WordRules.unlearn`. The core is not changed: `LearningOptions` are given
 /// to `WordRules` here.
 public struct LearningSimulation {
@@ -164,9 +165,9 @@ public struct LearningSimulation {
     private var oldRuleLearn: Set<Int> = []
     /// The word of an accidental Backspace that waits for the follow-up that settles it.
     private var accidentOpen: Int?
-    /// By word and app: the evidence at the last counted undo, and the part of it that accidents gave.
-    private var lastEvidence: [String: Int] = [:]
+    /// By word and app: the part of the evidence that accidents gave, and the accidental undos.
     private var accidentShare: [String: Int] = [:]
+    private var accidentUndos: [String: Int] = [:]
     private var indexOf: [String: Int] = [:]
 
     public static func run(_ config: Config) throws -> LearningRun {
@@ -387,41 +388,56 @@ public struct LearningSimulation {
             drift = "the threshold of an undo is \(original.threshold) in the machine and \(report.threshold) here"
         }
         let readings = WordRules.readings(of: report.word, in: layoutMaps)
+        let word = WordRules.normalize(report.word)
+        let key = word + "\u{0}" + (report.app ?? "")
+        // The candidate as it stood: learning without a question takes it away.
+        rules.expireCandidates(at: desk.time, options: config.options)
+        let before = rules.candidates.first { $0.word == word && $0.app == report.app }
         let step = rules.count(report, at: desk.time, day: Int(desk.time / 86_400), readings: readings,
                                options: config.options)
-        if step.oldRule == .learn, let index = indexOf[WordRules.normalize(report.word)] { oldRuleLearn.insert(index) }
-        if step.outcome == .counted || step.outcome == .ask { days[day].counted += 1 }
+        if step.oldRule == .learn, let index = indexOf[word] { oldRuleLearn.insert(index) }
         // The points of a Backspace that the person typed on after, with no purpose but the space, are the accidents'.
         let accidental = report.channel == .backspace && accidentOpen != nil
         if report.channel == .backspace { accidentOpen = nil }
-        let key = WordRules.normalize(report.word) + "\u{0}" + (report.app ?? "")
-        if step.outcome == .counted || step.outcome == .ask,
-           let candidate = rules.candidates.first(where: { $0.word == WordRules.normalize(report.word) && $0.app == report.app })
-        {
+        let counted = step.outcome == .counted || step.outcome == .ask || step.outcome == .learned
+        var undos = 0
+        if counted {
+            days[day].counted += 1
             // A first counted undo starts a candidate; later ones add the difference.
-            let gained = candidate.undoCount == 1 ? candidate.evidence : candidate.evidence - (lastEvidence[key] ?? 0)
-            if candidate.undoCount == 1 { accidentShare[key] = 0 }
-            if accidental {
-                accidentShare[key, default: 0] += gained
-                if let index = indexOf[WordRules.normalize(report.word)] { words[index].accidentPoints += gained }
+            undos = (before?.undoCount ?? 0) + 1
+            if undos == 1 {
+                accidentShare[key] = 0
+                accidentUndos[key] = 0
             }
-            lastEvidence[key] = candidate.evidence
+            if accidental {
+                let gained = step.evidence - (before?.evidence ?? 0)
+                accidentShare[key, default: 0] += gained
+                accidentUndos[key, default: 0] += 1
+                if let index = indexOf[word] { words[index].accidentPoints += gained }
+            }
         }
-        guard let question = step.question else { return }
-        days[day].asked += 1
-        let answer: LearningAnswer
-        switch config.manifest.answer {
-        case .everywhere: answer = .everywhere
-        case .here: answer = .here
-        case .never: return
+        let learned: LearnedWord
+        if let entry = step.learned {
+            learned = entry
+        } else {
+            guard let question = step.question else { return }
+            days[day].asked += 1
+            let answer: LearningAnswer
+            switch config.manifest.answer {
+            case .everywhere: answer = .everywhere
+            case .here: answer = .here
+            case .never: return
+            }
+            guard let entry = rules.answer(question, answer, at: desk.time, readings: readings, options: config.options)
+            else { return }
+            learned = entry
         }
-        guard let learned = rules.answer(question, answer, at: desk.time, readings: readings, options: config.options)
-        else { return }
         days[day].learned += 1
         if let index = indexOf[learned.word], words[index].learnedDay == nil {
             words[index].learnedDay = day
-            // Without the points of the accidents, was the evidence below the bar at the question?
+            // Without the accidents, was the evidence below the bar, or too few the undos to learn unasked?
             words[index].learnedByAccident = step.evidence - (accidentShare[key] ?? 0) < step.threshold
+                || step.outcome == .learned && undos - (accidentUndos[key] ?? 0) < config.options.undosToLearn
         }
         publish()
     }

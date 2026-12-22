@@ -159,6 +159,89 @@ import Testing
         #expect(Self.count(Self.report(), in: &words).outcome == .learned)
     }
 
+    @Test func theUndosAnOlderNoLeftDoNotCount() throws {
+        // 0.3.0 zeroed the evidence on «Нет» and kept the undos.
+        let json = #"{"learning":2,"candidates":[{"word":"jrtq","app":"com.apple.TextEdit","evidence":0,"threshold":2,"undoCount":2,"firstUndoneAt":1728000000,"lastCountedAt":1728000000,"lastCountedDay":19999}]}"#
+        var words = try JSONDecoder().decode(WordRules.self, from: Data(json.utf8))
+        let first = Self.count(Self.report(), in: &words)
+        #expect(first.outcome == .ask && first.evidence == 2, "no bonus for another day either")
+        #expect(words.learned.isEmpty && words.candidates.first?.undoCount == 1)
+        #expect(Self.count(Self.report(), in: &words).outcome == .learned)
+    }
+
+    /// Learned in TextEdit, then by two undos in Notes, which makes it everywhere.
+    static func promoted() -> (words: WordRules, before: WordRules, entry: LearnedWord) {
+        var words = WordRules()
+        count(report(), in: &words)
+        count(report(), in: &words)
+        count(report(app: notes), in: &words)
+        count(report(.backspace, .continued, app: "other"), in: &words)
+        let before = words
+        let entry = count(report(app: notes), in: &words, at: day + 1).learned!
+        return (words, before, entry)
+    }
+
+    @Test func forgetAfterAPromotionKeepsTheEarlierLearning() {
+        var (words, before, entry) = Self.promoted()
+        #expect(entry.app == nil && words.candidates.isEmpty)
+        #expect(words.takeBack(entry, taughtIn: Self.notes, before: before) == entry)
+        #expect(words.learned.map(\.app) == [Self.textEdit])
+        #expect(words.learned == before.learned)
+        #expect(words.candidates.map(\.app) == ["other"], "the count in Notes starts over")
+    }
+
+    @Test func aWordForgottenIsLearnedAgain() {
+        var (words, before, entry) = Self.promoted()
+        words.takeBack(entry, taughtIn: Self.notes, before: before)
+        #expect(Self.count(Self.report(app: Self.notes), in: &words).outcome == .ask)
+        #expect(Self.count(Self.report(app: Self.notes), in: &words).learned?.app == nil)
+    }
+
+    @Test func forgetOfAWordForOneAppLeavesNothingBehind() {
+        var words = WordRules()
+        Self.count(Self.report(), in: &words)
+        let before = words
+        let entry = Self.count(Self.report(), in: &words).learned!
+        words.takeBack(entry, taughtIn: Self.textEdit, before: before)
+        #expect(words.learned.isEmpty && words.candidates.isEmpty)
+    }
+
+    @Test func forgetAfterAnAnswerGivesTheOtherAppsBack() throws {
+        var words = WordRules()
+        Self.count(Self.report(.backspace, .continued, app: Self.notes), in: &words)
+        let question = try #require(Self.count(Self.report(), in: &words).question)
+        let before = words
+        let answered = words.answer(question, .everywhere, at: Self.day)
+        let entry = try #require(answered)
+        words.takeBack(entry, taughtIn: question.app, before: before)
+        #expect(words.learned.isEmpty && words.candidates.map(\.app) == [Self.notes])
+    }
+
+    @Test func forgetRestoresNothingOverALaterChange() {
+        var (words, before, entry) = Self.promoted()
+        Self.count(Self.report(), in: &words, at: Self.day + 9) // one more undo of the learned word
+        #expect(words.takeBack(entry, taughtIn: Self.notes, before: before)?.undoCount == entry.undoCount + 1)
+        #expect(words.learned.isEmpty && words.candidates.isEmpty)
+
+        var (gone, earlier, taught) = Self.promoted()
+        gone.add("jrtq")
+        let kept = gone
+        #expect(gone.takeBack(taught, taughtIn: Self.notes, before: earlier) == nil)
+        #expect(gone == kept)
+    }
+
+    @Test func journalLinksAWordMadeEverywhereInSettings() throws {
+        var words = WordRules()
+        Self.count(Self.report(), in: &words)
+        Self.count(Self.report(), in: &words, at: Self.day + 5)
+        let merged = words.learnEverywhere("jrtq", at: Self.day + 100)
+        let learned = try #require(merged)
+        let answer = LearningJournal.Entry(answer: .everywhere, to: LearningQuestion(word: "jrtq", app: Self.textEdit),
+                                           learned: learned, at: Self.day + 100)
+        let forgot = LearningJournal.Entry(forgot: learned, at: Self.day + 200)
+        #expect(forgot.learnedTime == answer.learnedTime && answer.learnedTime == Self.day + 5)
+    }
+
     @Test func anAutoLearnedWordRetypedByHandIsForgotten() {
         var words = WordRules()
         Self.count(Self.report(), in: &words)

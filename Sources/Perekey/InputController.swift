@@ -540,11 +540,12 @@ final class InputController {
         let now = Date()
         let readings = WordRules.readings(of: report.word, in: sources.layouts)
         var step = LearningStep(outcome: .off, oldRule: .nothing)
+        let before = wordsBeforeLearning(at: now)
         store.update {
             step = $0.words.count(report, at: now.timeIntervalSince1970, day: Self.day(of: now), readings: readings)
         }
         journal(LearningJournal.Entry(undo: report, step: step, at: now.timeIntervalSince1970))
-        if let learned = step.learned { return confirmLearned(learned) }
+        if let learned = step.learned { return confirmLearned(learned, taughtIn: report.app, before: before) }
         guard let question = step.question else { return }
         if let onLearningQuestion { onLearningQuestion(question) } else { ask(question) }
     }
@@ -562,25 +563,34 @@ final class InputController {
 
     /// The press on the question: record it, and confirm with «Forget» when the word was learned.
     func confirm(_ question: LearningQuestion, _ choice: LearningAnswer) {
+        let before = wordsBeforeLearning(at: Date())
         guard let learned = answer(question, choice) else { return }
-        confirmLearned(learned)
+        confirmLearned(learned, taughtIn: question.app, before: before)
+    }
+
+    /// The word lists to go back to if «Forget» takes a learning back; the expired candidates are not among them.
+    private func wordsBeforeLearning(at now: Date) -> WordRules {
+        var words = store.settings.words
+        words.expireCandidates(at: now.timeIntervalSince1970)
+        return words
     }
 
     /// «Remembered “word” · Forget». With the hint off the word is learned in
     /// silence: Settings → Words lists it.
-    private func confirmLearned(_ learned: LearnedWord) {
+    private func confirmLearned(_ learned: LearnedWord, taughtIn app: String?, before: WordRules) {
         guard store.settings.caretHint != .off else { return }
         hint.showLearned(word: learned.word) { [weak self] in
-            self?.forget(learned)
+            self?.takeBack(learned, taughtIn: app, before: before)
             self?.hint.hide()
         }
     }
 
-    /// «Forget» on the hint. The journal gets the entry as it stands now, if it is still there.
-    private func forget(_ learned: LearnedWord) {
-        guard let entry = store.settings.words.learned.first(where: { $0.id == learned.id }) else { return }
-        store.update { $0.words.forget(entry.word, app: entry.app) }
-        journal(LearningJournal.Entry(forgot: entry, at: Date().timeIntervalSince1970))
+    /// «Forget» on the hint (`WordRules.takeBack`). The journal gets the entry removed, if it was still there.
+    private func takeBack(_ learned: LearnedWord, taughtIn app: String?, before: WordRules) {
+        var removed: LearnedWord?
+        store.update { removed = $0.words.takeBack(learned, taughtIn: app, before: before) }
+        guard let removed else { return }
+        journal(LearningJournal.Entry(forgot: removed, at: Date().timeIntervalSince1970))
     }
 
     /// The user's answer to a `LearningQuestion`. Returns the word learned, if any.

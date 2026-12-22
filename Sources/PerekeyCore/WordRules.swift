@@ -364,6 +364,8 @@ public struct WordRules: Hashable, Sendable {
         var candidate = index.map { candidates[$0] }
             ?? LearningCandidate(word: normalized, app: app, evidence: 0, threshold: report.threshold,
                                  undoCount: 0, firstUndoneAt: seconds, lastCountedDay: day)
+        // No evidence left means «Нет»: 0.3.0 zeroed the evidence and kept the undos, so they start over here.
+        if candidate.evidence == 0 { candidate.undoCount = 0 }
         // A migrated candidate is seed evidence: it moves to the app of the first counted undo.
         let seeded = index != nil && candidate.app == nil
         candidate.app = app
@@ -494,6 +496,27 @@ public struct WordRules: Hashable, Sendable {
         candidates.removeAll { $0.word == normalized }
         learned.append(entry)
         return entry
+    }
+
+    /// «Forget» on the hint that told about a learning: takes that learning
+    /// back. `entry` is what it learned, `app` the app of the undo that taught
+    /// it, `before` the rules just before it. The entries of the word that it
+    /// replaced come back, and, after an entry for every app, the candidates of
+    /// the other apps; the app's own candidate does not, so its count starts
+    /// over. An entry changed since is only removed, and one that is gone
+    /// leaves everything as it is. Returns what was removed.
+    @discardableResult
+    public mutating func takeBack(_ entry: LearnedWord, taughtIn app: String?, before: WordRules) -> LearnedWord? {
+        guard let index = learned.firstIndex(where: { $0.id == entry.id }) else { return nil }
+        let current = learned.remove(at: index)
+        guard current == entry else { return current }
+        learned += before.learned.filter { $0.word == entry.word && (entry.app == nil || $0.app == entry.app) }
+        if entry.app == nil {
+            candidates += before.candidates.filter { old in
+                old.word == entry.word && !old.covers(app) && !candidates.contains { $0.id == old.id }
+            }
+        }
+        return current
     }
 
     /// The user retyped a word by hand into the other layout: a learned copy

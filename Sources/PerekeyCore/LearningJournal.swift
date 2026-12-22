@@ -47,8 +47,10 @@ public struct LearningJournal: Hashable, Sendable, Codable {
         public var answer: LearningAnswer?
         /// The word was learned everywhere, by the answer or without one, or forgotten everywhere.
         public var everywhere: Bool?
-        /// `LearnedWord.lastUndoneAt` of the word unlearned or forgotten: the time of the entry that
-        /// learned it (an `undo` with the outcome `learned`, or an `answer`), unless it was undone again since.
+        /// `LearnedWord.lastUndoneAt` of the word learned (`answer`), unlearned or forgotten. It links the
+        /// last two to what taught the word: an `undo` with the outcome `learned` of this `time`, or an
+        /// `answer` of this `learnedTime` («Везде» in Settings keeps the time of the undos it merges, so an
+        /// answer's `time` may be later). An undo of a learned word moves it, and the link is lost.
         public var learnedTime: Double?
 
         public init(undo report: UndoReport, step: LearningStep, at time: Double) {
@@ -71,6 +73,7 @@ public struct LearningJournal: Hashable, Sendable, Codable {
             app = question.app
             self.answer = answer
             everywhere = learned.map { $0.app == nil }
+            learnedTime = learned?.lastUndoneAt
         }
 
         public init(unlearned: Unlearned, app: String?, learnedTime: Double? = nil, at time: Double) {

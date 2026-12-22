@@ -1,5 +1,5 @@
 {
- "about": "Tatoeba ru sentences, one made-up typo in the first three letters of a word of five letters or more, first or in the middle: the start of the word is like no Russian word",
+ "about": "Tatoeba ru sentences, one made-up typo in the first three letters of a word of five letters or more, first or in the middle",
  "correction": {
   "head": 3,
   "kind": "typo.synth",

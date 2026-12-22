@@ -6,12 +6,13 @@ import Foundation
 
 /// The caret and the frame of the focused element, both in AppKit screen
 /// coordinates. The field frame lets the placement tell a caret an app reports
-/// wrongly from a good one.
+/// wrongly from a good one, and stands in for a caret the app does not report.
 public struct CaretAnchor: Equatable, Sendable {
-    public var caret: CGRect
+    /// Nil when the app reports none and the field is taller than one line.
+    public var caret: CGRect?
     public var field: CGRect?
 
-    public init(caret: CGRect, field: CGRect?) {
+    public init(caret: CGRect?, field: CGRect?) {
         self.caret = caret
         self.field = field
     }
@@ -39,7 +40,7 @@ public final class CaretLocator: Sendable {
         }
     }
 
-    /// The caret and the field frame, or nil as `caretRect`.
+    /// The caret and the field frame, or nil when neither is known.
     public func anchor(_ completion: @escaping @Sendable (CaretAnchor?) -> Void) {
         thread.perform {
             completion(Self.locate())
@@ -80,12 +81,18 @@ public final class CaretLocator: Sendable {
         // A text element that answers no bounds: its own frame, when it is
         // one line high.
         let field = frame(of: element)
-        guard let caret = rangeCaret ?? field.flatMap(Self.caret(fromLineFrame:)) else { return nil }
+        let caret = rangeCaret ?? field.flatMap(Self.caret(fromLineFrame:))
+        guard caret != nil || field.map(isUsable) == true else { return nil }
         let primaryHeight = CGDisplayBounds(CGMainDisplayID()).height
         return CaretAnchor(
-            caret: appKitRect(fromAX: caret, primaryHeight: primaryHeight),
+            caret: caret.map { appKitRect(fromAX: $0, primaryHeight: primaryHeight) },
             field: field.map { appKitRect(fromAX: $0, primaryHeight: primaryHeight) }
         )
+    }
+
+    /// A frame an app made up says nothing about the place of the text.
+    private static func isUsable(_ frame: CGRect) -> Bool {
+        frame.origin.x.isFinite && frame.origin.y.isFinite && frame.width > 0 && frame.height > 0
     }
 
     /// Tallest frame still read as one line of text.

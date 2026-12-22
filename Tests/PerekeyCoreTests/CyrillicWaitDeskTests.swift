@@ -8,7 +8,7 @@ import Testing
 @Suite struct CyrillicWaitDeskTests {
     /// The fixture plus an English word that starts like the Latin reading of
     /// "ентити" ("tynbnb"), a loanword the Russian words of the fixture do not start like.
-    static let model = ModelFixture.model(withEnglishWords: [("tyne", 90), ("http", 150)], russianWords: [], russianPairs: [])
+    static let model = ModelFixture.model(withEnglishWords: [("tyne", 90), ("http", 150), ("fyke", 90), ("pnpx", 90)], russianWords: [], russianPairs: [])
 
     private func desk(prefix: Double, end: Double = 0) -> Desk {
         var options = Classifier.Options()
@@ -79,13 +79,63 @@ import Testing
         return desk
     }
 
-    /// An English word, a domain ("руддщюсщь" has a mark only in Latin), a URL, a word with a digit after a
-    /// mark: each goes to English whole.
-    @Test(arguments: ["hello", "hello.com", "hello.com/world", "hello-4", "http://"])
-    func withTheNumbersEnglishTextSwitches(text: String) {
-        let desk = typedRussian(text)
+    /// An English word, a domain ("рукюсщь" has a mark only in Latin), a word with a digit after a mark:
+    /// each waits for its end and goes to English there, whole. The words are ones the tiny fixture model
+    /// does not switch on their first keys.
+    @Test(arguments: ["her", "her.com", "her-4"])
+    func withTheNumbersEnglishTextSwitchesAtItsEnd(text: String) {
+        var desk = typedRussian(text, end: "")
+        #expect(desk.corrections.isEmpty, "not switched before its end")
+        #expect(desk.appLayout == Fixture.russian.id)
+        desk.type(" ", on: Fixture.russian)
         #expect(desk.text == text + " ")
         #expect(desk.appLayout == Fixture.abc.id)
+    }
+
+    /// These go before the space by design: a URL's first letters read far better in Latin, and the key
+    /// of "/" types "." in Russian, so a path's first part ends there.
+    /// "hello" goes early too: in the fixture its first letters lead by more than 30 bits.
+    @Test(arguments: ["http://", "hello", "hello.com/world"])
+    func withTheNumbersAClearStartSwitchesEarlier(text: String) {
+        #expect(typedRussian(text, end: "").appLayout == Fixture.abc.id)
+        #expect(typedRussian(text).text == text + " ")
+    }
+
+    /// No vowel as typed ("зтзь" is "pnpm"): any lead of the Latin reading is enough, whatever
+    /// `cyrillicEndBits` asks. A capital inside takes that away.
+    @Test(arguments: [20.0, 1000.0])
+    func aWordWithoutAVowelSwitches(end: Double) {
+        var desk = desk(prefix: 30, end: end)
+        desk.type("зтзь", on: Fixture.russian)
+        #expect(desk.corrections.isEmpty)
+        #expect(desk.appLayout == Fixture.russian.id)
+        desk.type(" ", on: Fixture.russian)
+        #expect(desk.text == "pnpm ")
+        var options = Classifier.Options()
+        options.cyrillicPrefixBits = 30
+        options.cyrillicEndBits = end
+        let capital = Classifier(model: Self.model, options: options)
+            .classify(Fixture.abc.strokes("pnPm"), typed: Fixture.russian, other: Fixture.abc)
+        #expect(capital.verdict == .keep)
+    }
+
+    /// A Russian loanword with "ю" or "б" has a mark in its Latin reading ("анлюор" is "fyk.jh"), as a domain
+    /// does: its runs of letters do not lead by `cyrillicEndBits`, so it stays. Without that bar it would go.
+    @Test(arguments: ["анлюор", "анлбор"])
+    func aLoanwordWithAMarkInLatinStays(word: String) {
+        var desk = desk(prefix: 30, end: 20)
+        desk.type(word, on: Fixture.russian)
+        #expect(desk.appLayout == Fixture.russian.id, "it waited")
+        desk.type(" ", on: Fixture.russian)
+        #expect(desk.text == word + " ")
+        #expect(desk.corrections.isEmpty)
+        var options = Classifier.Options()
+        options.cyrillicPrefixBits = 30
+        options.cyrillicEndBits = -1000
+        let strokes = Fixture.russian.strokes(word)
+        let decision = Classifier(model: Self.model, options: options)
+            .classify(strokes, typed: Fixture.russian, other: Fixture.abc)
+        #expect(decision.verdict == .switch(to: Fixture.abc.id), "the runs of letters are what keeps it")
     }
 
     /// Letters and then digits and marks: a switch inside the word would be given back
@@ -98,12 +148,13 @@ import Testing
 
     /// Two capitals inside: the guard of mixed case keeps it, and the word that waited goes past it.
     @Test func capitalsInsideDoNotKeepAWordThatWaited() {
-        #expect(typedRussian("keyBoArd").text == "keyBoArd ")
+        #expect(typedRussian("helLO", end: "").appLayout == Fixture.russian.id, "it waited")
+        #expect(typedRussian("helLO").text == "helLO ")
         var options = Classifier.Options()
         options.personalNoiseCost = .infinity
         options.cyrillicPrefixBits = 30
         let kept = Classifier(model: Self.model, options: options)
-        let decision = kept.classify(Fixture.abc.strokes("keyBoArd"), typed: Fixture.russian, other: Fixture.abc)
+        let decision = kept.classify(Fixture.abc.strokes("helLO"), typed: Fixture.russian, other: Fixture.abc)
         #expect(decision.verdict == .keep && decision.reason == .mixedCase, "without the end rule")
     }
 
@@ -115,10 +166,13 @@ import Testing
 
     /// One Backspace takes the switch at the end back.
     @Test func theSwitchAtTheEndCanBeUndone() {
-        var desk = typedRussian("hello")
+        var desk = typedRussian("her", end: "")
+        #expect(desk.corrections.isEmpty, "not switched before its end")
+        #expect(desk.appLayout == Fixture.russian.id)
+        desk.type(" ", on: Fixture.russian)
         #expect(desk.corrections.first?.undoable == true)
         desk.press(KeyCode.delete)
-        #expect(desk.text == Fixture.russian.type(Fixture.abc.strokes("hello ")))
+        #expect(desk.text == Fixture.russian.type(Fixture.abc.strokes("her ")))
         #expect(desk.appLayout == Fixture.russian.id)
     }
 }

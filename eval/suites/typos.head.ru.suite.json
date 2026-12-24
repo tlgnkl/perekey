@@ -1,0 +1,52 @@
+{
+ "about": "Tatoeba ru sentences, one made-up typo in the first three letters of a word of five letters or more, first or in the middle",
+ "correction": {
+  "head": 3,
+  "kind": "typo.synth",
+  "minLetters": 5,
+  "weights": {
+   "double": 15,
+   "drop": 20,
+   "neighbor": 30,
+   "stray": 15,
+   "swap": 20
+  }
+ },
+ "end": "space",
+ "epoch": 1,
+ "filter": {
+  "maxTokens": 12,
+  "minTokens": 1
+ },
+ "layoutSets": [
+  [
+   "ABC",
+   "Russian"
+  ]
+ ],
+ "license": "CC BY 2.0 FR, CC0 (Tatoeba)",
+ "normalize": "keyboard",
+ "reader": "tatoeba",
+ "sampling": "token",
+ "scenarios": [
+  "fix"
+ ],
+ "seed": 1,
+ "settings": "all",
+ "source": "tatoeba/rus_sentences.tsv.bz2",
+ "split": {
+  "by": "unit",
+  "dev": 20
+ },
+ "suite": "typos.head.ru",
+ "tags": [
+  "typo",
+  "synthetic",
+  "head"
+ ],
+ "tiers": {
+  "ci": 3000,
+  "full": 100000
+ },
+ "version": 1
+}

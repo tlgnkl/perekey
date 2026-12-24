@@ -159,6 +159,8 @@ import Testing
         all.shortWordSentenceStart.toggle()
         all.shortWordsCarried += 1
         all.typoWordRank = 160
+        all.cyrillicPrefixBits += 1
+        all.cyrillicEndBits += 1
         #expect(try JSONDecoder().decode(Classifier.Options.self, from: JSONEncoder().encode(all)) == all)
         // An option added to `Classifier.Options` needs its key in the coding too.
         let keys = try JSONSerialization.jsonObject(with: JSONEncoder().encode(all)) as? [String: Any]
@@ -230,6 +232,8 @@ import Testing
         options.shortWordsCarried += 1
         options.typoWordRank += 1
         options.typoWordGap += 1
+        options.cyrillicPrefixBits += 1
+        options.cyrillicEndBits += 1
         let read = try JSONDecoder().decode(Classifier.Options.self, from: JSONEncoder().encode(options))
         #expect(read == options)
         let json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(options)) as? [String: Any]
@@ -243,11 +247,16 @@ import Testing
         "priorScale", "shortWordRank", "personalRank", "personalNoiseCost",
     ]
 
+    /// The keys of the rules that are on by default: written whatever their value.
+    static let keysAlwaysWritten = keysOnMain.union([
+        "shortWordSentenceStart", "shortWordsCarried", "cyrillicPrefixBits", "cyrillicEndBits",
+    ])
+
     @Test func withTheWordContextOffTheOptionsAreCodedAsOnMain() throws {
         let json = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(Classifier.Options()))
             as? [String: Any])
-        // The rules of short words are written whatever their value (`aSessionFromBeforeTheRulesPlaysWithThemOff`).
-        #expect(Set(json.keys) == Self.keysOnMain.union(["shortWordSentenceStart", "shortWordsCarried"]))
+        // The rules on by default are written whatever their value (`aSessionFromBeforeTheRulesPlaysWithThemOff`).
+        #expect(Set(json.keys) == Self.keysAlwaysWritten)
         // Read back, the missing key is the default, off.
         let read = try JSONDecoder().decode(Classifier.Options.self, from: JSONEncoder().encode(Classifier.Options()))
         #expect(read == Classifier.Options())
@@ -257,7 +266,7 @@ import Testing
         var options = Classifier.Options()
         options.wordContextLimit = 4
         let json = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(options)) as? [String: Any])
-        #expect(Set(json.keys) == Self.keysOnMain.union(["wordContextLimit", "shortWordSentenceStart", "shortWordsCarried"]))
+        #expect(Set(json.keys) == Self.keysAlwaysWritten.union(["wordContextLimit"]))
         #expect(json["wordContextLimit"] as? Double == 4)
     }
 
@@ -265,18 +274,22 @@ import Testing
         let old = Data(#"{"languages":["en","ru"],"options":{"threshold":12}}"#.utf8)
         let spec = try JSONDecoder().decode(ClassifierSpec.self, from: old)
         #expect(!spec.options.shortWordSentenceStart && spec.options.shortWordsCarried == 0)
+        #expect(spec.options.cyrillicPrefixBits == 0 && spec.options.cyrillicEndBits == 0)
         #expect(spec.options.threshold == 12)
         // A record of today names them, and reads back as written, on or off.
         for on in [true, false] {
             var options = Classifier.Options()
             options.shortWordSentenceStart = on
             options.shortWordsCarried = on ? 2 : 0
+            options.cyrillicPrefixBits = on ? 30 : 0
+            options.cyrillicEndBits = on ? 20 : 0
             let written = ClassifierSpec(languages: ["en", "ru"], options: options)
             #expect(try JSONDecoder().decode(ClassifierSpec.self, from: JSONEncoder().encode(written)) == written)
         }
         // A candidate's options name what they change: the rest is the default, on.
         let candidate = try JSONDecoder().decode(Classifier.Options.self, from: Data(#"{"threshold": 12}"#.utf8))
         #expect(candidate.shortWordSentenceStart && candidate.shortWordsCarried == 2)
+        #expect(candidate.cyrillicPrefixBits == 30 && candidate.cyrillicEndBits == 20)
     }
 
     @Test func theSlipGuardIsWrittenWithItsGap() throws {
@@ -284,7 +297,7 @@ import Testing
         options.typoWordRank = 160
         options.typoWordGap = 40
         let json = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(options)) as? [String: Any])
-        #expect(Set(json.keys) == Self.keysOnMain.union(["shortWordSentenceStart", "shortWordsCarried", "typoWordRank", "typoWordGap"]))
+        #expect(Set(json.keys) == Self.keysAlwaysWritten.union(["typoWordRank", "typoWordGap"]))
         #expect(json["typoWordRank"] as? Int == 160)
         #expect(json["typoWordGap"] as? Int == 40)
         let read = try JSONDecoder().decode(Classifier.Options.self, from: JSONEncoder().encode(options))
@@ -297,7 +310,7 @@ import Testing
         var options = Classifier.Options()
         options.typoWordGap = 40
         let json = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(options)) as? [String: Any])
-        #expect(Set(json.keys) == Self.keysOnMain.union(["shortWordSentenceStart", "shortWordsCarried"]))
+        #expect(Set(json.keys) == Self.keysAlwaysWritten)
         let classifier = Classifier(model: ModelFixture.model, options: options)
         #expect(!classifier.isSlipOfCommonWord(Fixture.abc.strokes("hte"), in: Fixture.abc))
     }

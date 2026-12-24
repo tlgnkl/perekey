@@ -22,6 +22,12 @@
   {"suite": "yo", "metric": "fixed", "direction": "up"},
   {"suite": "doublecap", "metric": "fixed", "direction": "up"}
  ],
- "accepted": [],
+ "accepted": [
+  {"metric": "harm", "scope": "profile:office", "reason": "a Cyrillic word waits for its end: all of it is lang.rus-se, +2 harm tokens (a word in capitals is fixed and the layout stays Latin after it) and +1 botched, against botched 266 -> 180 over all suites; agreed on 2026-12-24", "pr": 65},
+  {"metric": "harm.incidents", "scope": "profile:office", "reason": "a Cyrillic word waits for its end: all of it is lang.rus-se, +2 harm tokens (a word in capitals is fixed and the layout stays Latin after it) and +1 botched, against botched 266 -> 180 over all suites; agreed on 2026-12-24", "pr": 65},
+  {"metric": "silent", "scope": "profile:office", "reason": "a Cyrillic word waits for its end: all of it is lang.rus-se, +2 harm tokens (a word in capitals is fixed and the layout stays Latin after it) and +1 botched, against botched 266 -> 180 over all suites; agreed on 2026-12-24", "pr": 65},
+  {"metric": "botched", "scope": "profile:office", "reason": "a Cyrillic word waits for its end: all of it is lang.rus-se, +2 harm tokens (a word in capitals is fixed and the layout stays Latin after it) and +1 botched, against botched 266 -> 180 over all suites; agreed on 2026-12-24", "pr": 65},
+  {"metric": "disputed", "scope": "profile:office", "reason": "a Cyrillic word waits for its end: all of it is lang.rus-se, +2 harm tokens (a word in capitals is fixed and the layout stays Latin after it) and +1 botched, against botched 266 -> 180 over all suites; agreed on 2026-12-24", "pr": 65}
+ ],
  "targets": []
 }

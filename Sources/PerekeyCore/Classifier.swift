@@ -118,6 +118,22 @@ public struct Classifier: Sendable {
         /// How far above the typed word the common word must stand, in rank
         /// units (32 per unit of Zipf).
         public var typoWordGap: UInt8 = 64
+        /// A word typed in a Cyrillic layout switches to Latin inside the word
+        /// only when its first 3–4 keys cost at least this many bits less read
+        /// as Latin; else its end decides. 0 is off: the first letters alone
+        /// decide. On from `perekey-eval play` (docs/classifier.md, «Набранное
+        /// кириллицей ждёт конца слова»): corrections that spoil a word fall
+        /// by a third.
+        public var cyrillicPrefixBits = 30.0
+        /// The other half of that rule: a word that waited, starts like no word
+        /// of its language and reads at least this many bits cheaper in Latin
+        /// switches at its end even where the guards of noise and capitals
+        /// would keep it ("ziri", "JavaScript"). Any lead is enough for a
+        /// reading in the dictionary that looks like a word ("gpt"), or when the
+        /// typed one has no vowel (`cheaperIsEnough`). A domain or a path leads
+        /// by this much in its runs of letters (`startDecides`). Read only with
+        /// `cyrillicPrefixBits` above 0; 0 is off. 20 from the same measure.
+        public var cyrillicEndBits = 20.0
 
         public init() {}
     }
@@ -307,10 +323,107 @@ public struct Classifier: Sendable {
     public func classify(_ strokes: some Collection<KeyStroke>, typed: LayoutMap, other: LayoutMap,
                          context: Context = Context(), explaining: Bool = false) -> Decision
     {
-        let decision = judgeWord(strokes, typed: typed, other: other, context: context, explaining: explaining)
+        var decision = judgeWord(strokes, typed: typed, other: other, context: context, explaining: explaining)
+        if startDecides(strokes, typed: typed, other: other, context: context, decision: decision) {
+            decision.verdict = .switch(to: other.id)
+            decision.reason = .compared
+            decision.language = other.language
+        }
         return punctuated(strokes, typed: typed, candidates: CollectionOfOne(other), context: context) { word in
             judgeWord(word, typed: typed, other: other, context: context, explaining: explaining)
         } ?? decision
+    }
+
+    /// A word typed in Cyrillic that waited for its end (`Options.cyrillicPrefixBits`)
+    /// and cannot be weighed there as one word: a URL, a domain, a path, a
+    /// token with digits ("реезЖ//" is "http://", "пшергиюсщь" is
+    /// "github.com"). The start decides, as it would have inside the word.
+    /// What `WordJudge.revertAfterSwitch` would give back after such a
+    /// switch stays ("Ghbdtn123!").
+    private func startDecides(_ strokes: some Collection<KeyStroke>, typed: LayoutMap, other: LayoutMap,
+                              context: Context, decision: Decision) -> Bool
+    {
+        guard options.cyrillicPrefixBits > 0, context.mode == .automatic, decision.verdict == .keep,
+              !decision.typedPersonal, typed.language.flatMap(Script.init(language:)) == .cyrillic
+        else { return false }
+        // The Latin reading is no word: a mark inside it ("github.com").
+        let marksInside = decision.reason == .compared && decision.score == -.infinity
+        let guarded = decision.reason == .digits || decision.reason == .passwordLike
+        guard marksInside || guarded || decision.reason == .codeLike else { return false }
+        let word = strokes.prefix(Self.wordLength(strokes))
+        if guarded, Self.isLettersThenDigits(word, typed: typed, shown: other) == true { return false }
+        let startsElsewhere = (3...4).contains { length in
+            strokes.count >= length
+                && impossiblePrefix(strokes.prefix(length), typed: typed, other: other, guardingSlips: true,
+                                    waiting: false)
+        }
+        guard startsElsewhere else { return false }
+        // All letters as typed, so it may be a loanword whose "б" or "ю" is a
+        // mark in Latin: the letters between the marks must read clearly better
+        // there.
+        return !marksInside || latinRunsLead(word, typed: typed, other: other) >= options.cyrillicEndBits
+    }
+
+    /// Bits the runs of Latin letters of the word cost less than the same keys
+    /// read in the typed layout.
+    private func latinRunsLead(_ strokes: some Collection<KeyStroke>, typed: LayoutMap, other: LayoutMap) -> Double {
+        var lead = 0.0
+        var run: [KeyStroke] = []
+        func close() {
+            guard !run.isEmpty, let latin = cost(run, in: other) else { run.removeAll(); return }
+            lead += (cost(run, in: typed) ?? Double(run.count) * options.noiseCost) - latin
+            run.removeAll()
+        }
+        for stroke in strokes {
+            if other.text(for: stroke)?.allSatisfy(\.isLetter) == true {
+                run.append(stroke)
+            } else {
+                close()
+            }
+        }
+        close()
+        return lead
+    }
+
+    /// The n-gram cost of the strokes read in `layout`; nil when they are no word there.
+    private func cost(_ strokes: [KeyStroke], in layout: LayoutMap) -> Double? {
+        guard let code = layout.language, let language = model.language(code) else { return nil }
+        return withUnsafeTemporaryAllocation(of: UInt32.self, capacity: Self.maxScalars) { scalars in
+            withUnsafeTemporaryAllocation(of: UInt8.self, capacity: Self.maxScalars) { symbols in
+                Reading(strokes, count: strokes.count, in: layout, language: language, scalars: scalars[...],
+                        symbols: symbols[...]).flatMap { $0.isWord ? $0.cost : nil }
+            }
+        }
+    }
+
+    /// Letters as `shown` reads them, then digits and marks, and no letter
+    /// after them: «Ghbdtn123!», «wowSeems+», «Других60» («Lheub[60»: the `[`
+    /// is «х»). After the letters a key counts as a letter only when both
+    /// readings read it as one: the marks `, . ; ' [ ]` are letters in the
+    /// Russian reading («Ghbdtn123;» ends in «ж»), and no word ends there. A
+    /// URL, a path or «Covid-19» has a mark between the letters and the digits.
+    /// Nil when a key types nothing.
+    static func isLettersThenDigits(_ strokes: some Collection<KeyStroke>, typed: LayoutMap, shown: LayoutMap) -> Bool? {
+        var headLength = 0
+        var inHead = true
+        var digits = false
+        var firstAfterHead: Character?
+        for stroke in strokes {
+            guard let typedText = typed.text(for: stroke), let shownText = shown.text(for: stroke) else { return nil }
+            let shownLetter = shownText.allSatisfy(\.isLetter)
+            if inHead, shownLetter {
+                headLength += 1
+                continue
+            }
+            if inHead {
+                inHead = false
+                firstAfterHead = typedText.first
+            }
+            if shownLetter, typedText.allSatisfy(\.isLetter) { return false }
+            if typedText.allSatisfy({ $0.isASCII && $0.isNumber }) { digits = true }
+        }
+        let digitFirst = firstAfterHead.map { $0.isASCII && $0.isNumber } ?? false
+        return headLength > 0 && !inHead && (digitFirst || !digits)
     }
 
     private func judgeWord(_ strokes: some Collection<KeyStroke>, typed: LayoutMap, other: LayoutMap,
@@ -326,9 +439,11 @@ public struct Classifier: Sendable {
             withUnsafeTemporaryAllocation(of: UInt8.self, capacity: 2 * Self.maxScalars) { symbols in
                 let half = Self.maxScalars
                 guard var typedReading = Reading(strokes, count: count, in: typed, language: typedLanguage,
-                                                 scalars: scalars[0..<half], symbols: symbols[0..<half]),
+                                                 scalars: scalars[0..<half], symbols: symbols[0..<half],
+                                                 shortStart: options.cyrillicPrefixBits > 0),
                       var otherReading = Reading(strokes, count: count, in: other, language: otherLanguage,
-                                                 scalars: scalars[half...], symbols: symbols[half...])
+                                                 scalars: scalars[half...], symbols: symbols[half...],
+                                                 shortStart: options.cyrillicPrefixBits > 0)
                 else { return Decision(verdict: .keep, score: 0, reason: .tooLong, language: nil) }
                 markPersonal(&typedReading, language: typedCode, scalars: scalars[0..<half], context.personal)
                 markPersonal(&otherReading, language: otherCode, scalars: scalars[half...], context.personal)
@@ -387,7 +502,8 @@ public struct Classifier: Sendable {
             withUnsafeTemporaryAllocation(of: UInt8.self, capacity: 2 * Self.maxScalars) { symbols in
                 let half = Self.maxScalars
                 guard var typedReading = Reading(strokes, count: count, in: typed, language: typedLanguage,
-                                                 scalars: scalars[0..<half], symbols: symbols[0..<half])
+                                                 scalars: scalars[0..<half], symbols: symbols[0..<half],
+                                                 shortStart: options.cyrillicPrefixBits > 0)
                 else { return Decision(verdict: .keep, score: 0, reason: .tooLong, language: nil) }
                 markPersonal(&typedReading, language: typedCode, scalars: scalars[0..<half], context.personal)
                 // `bare`: the score without the context, which picks the
@@ -401,7 +517,8 @@ public struct Classifier: Sendable {
                     else { continue }
                     // The other half is reused: a decision keeps no pointer into it.
                     guard var otherReading = Reading(strokes, count: count, in: other, language: otherLanguage,
-                                                     scalars: scalars[half...], symbols: symbols[half...])
+                                                     scalars: scalars[half...], symbols: symbols[half...],
+                                                     shortStart: options.cyrillicPrefixBits > 0)
                     else { return Decision(verdict: .keep, score: 0, reason: .tooLong, language: nil) }
                     markPersonal(&otherReading, language: otherCode, scalars: scalars[half...], context.personal)
                     let decision = decide(typedReading, otherReading, typed: typed, other: other,
@@ -659,7 +776,7 @@ public struct Classifier: Sendable {
     /// `impossiblePrefix`; with `guardingSlips` false it ignores the slip
     /// guard (`isSlipOfCommonWord`): what the answer would be without it.
     func impossiblePrefix(_ strokes: some Collection<KeyStroke>, typed: LayoutMap, other: LayoutMap,
-                          guardingSlips: Bool) -> Bool {
+                          guardingSlips: Bool, waiting: Bool = true) -> Bool {
         let count = Self.wordLength(strokes)
         guard count >= 3, let typedCode = typed.language, let otherCode = other.language, typedCode != otherCode,
               let typedLanguage = model.language(typedCode), let otherLanguage = model.language(otherCode)
@@ -680,6 +797,13 @@ public struct Classifier: Sendable {
                 let typedPrefix = UnsafeBufferPointer(rebasing: symbols[0..<length])
                 let otherPrefix = UnsafeBufferPointer(rebasing: symbols[half..<half + length])
                 guard !typedLanguage.isPossiblePrefix(typedPrefix), otherLanguage.isPossiblePrefix(otherPrefix) else {
+                    return false
+                }
+                // Typed in Cyrillic: a loanword or a typo starts like no word
+                // too, so the Latin reading must be clearly the likelier one.
+                if waiting, options.cyrillicPrefixBits > 0, Script(language: typedCode) == .cyrillic,
+                   typedReading.cost - otherReading.cost < options.cyrillicPrefixBits
+                {
                     return false
                 }
                 // A slip of a common word of its own language: let the end of the word decide.
@@ -761,6 +885,14 @@ public struct Classifier: Sendable {
         typed.isWord && Int(typed.rank ?? 0) >= Self.unitMinRank && (typed.vowels == 0 || other.symbols > 0)
     }
 
+    /// What lets a word that waited switch on any lead of the Latin reading:
+    /// that reading is in the dictionary and reads like a word ("github",
+    /// "gpt"), or the typed one has no vowel and no capital inside, as no word
+    /// of its language ("зтзь" is "pnpm").
+    private func cheaperIsEnough(_ typed: Reading, _ other: Reading) -> Bool {
+        other.rank != nil && plausible(other) || typed.vowels == 0 && typed.upperInside == 0
+    }
+
     private func compare(_ typed: Reading, _ other: Reading, typed typedLayout: LayoutMap, other otherLayout: LayoutMap,
                          languages: (typed: LanguageModel.Language, other: LanguageModel.Language),
                          context: Context) -> Decision
@@ -800,7 +932,15 @@ public struct Classifier: Sendable {
                             language: wins ? otherCode : typedCode)
         }
 
-        guard plausible(other, carries: true) else {
+        // The end of a word that waited (`Options.cyrillicEndBits`).
+        // It goes when the Latin reading is far cheaper, or is cheaper at all
+        // and `cheaperIsEnough`.
+        let startsElsewhere = options.cyrillicPrefixBits > 0 && options.cyrillicEndBits > 0
+            && typed.isWord && !typed.personal && other.letters > Self.shortWordLetters
+            && typedCode.flatMap(Script.init(language:)) == .cyrillic
+            && (!typed.shortStartPossible && other.shortStartPossible || !typed.prefixPossible && other.prefixPossible)
+            && (score >= options.cyrillicEndBits && plausible(other) || score > 0 && cheaperIsEnough(typed, other))
+        guard startsElsewhere || plausible(other, carries: true) else {
             let typedPlausible = typed.isWord && plausible(typed)
             return Decision(verdict: .keep, score: score, reason: typedPlausible ? .compared : .noise,
                             language: typedPlausible ? typedCode : nil)
@@ -850,7 +990,7 @@ public struct Classifier: Sendable {
             return Decision(verdict: wins ? .switch(to: otherLayout.id) : .keep, score: score, reason: .compared,
                             language: wins ? otherCode : nil)
         }
-        if typed.upperInside > 0, typed.lower > 0,
+        if !startsElsewhere, typed.upperInside > 0, typed.lower > 0,
            typed.upperInside > 1 || other.personal || (other.rank ?? 0) < options.mixedCaseRank
         {
             // Shift inside a word, and nothing frequent to switch to: a captcha,
@@ -858,12 +998,12 @@ public struct Classifier: Sendable {
             // is no frequent form here, whatever `personalRank` says.
             return Decision(verdict: .keep, score: score, reason: .mixedCase, language: nil)
         }
-        if !known, typed.cost / Double(typed.letters + 1) < options.noiseCost {
+        if !startsElsewhere, !known, typed.cost / Double(typed.letters + 1) < options.noiseCost {
             // Switching to an unknown word needs the typed reading to be noise
             // in its own language: "cokef" reads like English, so it stays.
             return Decision(verdict: .keep, score: score, reason: .bothPlausible, language: nil)
         }
-        if score >= margin {
+        if score >= margin || startsElsewhere {
             return Decision(verdict: .switch(to: otherLayout.id), score: score, reason: .compared, language: otherCode)
         }
         if score > 0 {
@@ -1007,6 +1147,8 @@ struct Reading {
     var rank: UInt8?
     /// Whether some word of the language starts with its first 3–4 letters.
     var prefixPossible = true
+    /// The same of the first 3 letters alone.
+    var shortStartPossible = true
     /// A word of the personal lexicon the model does not know: `rank` is
     /// `Classifier.Options.personalRank` then (`Classifier.markPersonal`).
     var personal = false
@@ -1062,7 +1204,7 @@ struct Reading {
     ///   lexicon's checks, on every word).
     init?(_ strokes: some Collection<KeyStroke>, count: Int, in layout: LayoutMap, language: LanguageModel.Language,
           scalars: Slice<UnsafeMutableBufferPointer<UInt32>>, symbols: Slice<UnsafeMutableBufferPointer<UInt8>>,
-          measuring: Bool = true)
+          measuring: Bool = true, shortStart: Bool = false)
     {
         let scalars = UnsafeMutableBufferPointer(rebasing: scalars)
         let symbols = UnsafeMutableBufferPointer(rebasing: symbols)
@@ -1133,6 +1275,8 @@ struct Reading {
         measured = measuring
         if measuring, letters >= 3 {
             prefixPossible = language.isPossiblePrefix(UnsafeBufferPointer(rebasing: symbols[0..<min(4, letters)]))
+            shortStartPossible = !shortStart || letters == 3 ? prefixPossible
+                : language.isPossiblePrefix(UnsafeBufferPointer(rebasing: symbols[0..<3]))
         }
 
         // Hyphens join words: "кто-то", "out-of-date". The word lists rarely
@@ -1180,7 +1324,7 @@ extension Classifier.Options: Codable {
         case threshold, readingMargin, unknownWordExtra, noiseCost, unknownNoiseCost, openerBonus, dictionaryBonus,
              rankBonus, knownRank, mixedCaseRank, contextBonus, contextDecay, priorLimit, priorScale, shortWordRank,
              personalRank, personalNoiseCost, wordContextLimit, shortWordSentenceStart, shortWordsCarried,
-             typoWordRank, typoWordGap
+             typoWordRank, typoWordGap, cyrillicPrefixBits, cyrillicEndBits
     }
 
     /// The keys the file format knows, one per stored property (a test holds
@@ -1215,6 +1359,8 @@ extension Classifier.Options: Codable {
         try read(.shortWordsCarried, &shortWordsCarried)
         try read(.typoWordRank, &typoWordRank)
         try read(.typoWordGap, &typoWordGap)
+        try read(.cyrillicPrefixBits, &cyrillicPrefixBits)
+        try read(.cyrillicEndBits, &cyrillicEndBits)
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -1239,12 +1385,14 @@ extension Classifier.Options: Codable {
         // Written only when on: the file of a limit of 0 is the file of
         // before the word context, byte for byte.
         if wordContextLimit != 0 { try container.encode(wordContextLimit, forKey: .wordContextLimit) }
-        // The rules of short words always, whatever their value: a session
-        // records the options it ran with, and a record without these keys is
-        // one from before the rules (`ClassifierSpec` reads it as off).
+        // The rules that are on by default always, whatever their value: a
+        // session records the options it ran with, and a record without these
+        // keys is one from before the rules (`ClassifierSpec` reads it as off).
         try container.encode(shortWordSentenceStart, forKey: .shortWordSentenceStart)
         try container.encode(shortWordsCarried, forKey: .shortWordsCarried)
-        // Likewise: written only when on.
+        try container.encode(cyrillicPrefixBits, forKey: .cyrillicPrefixBits)
+        try container.encode(cyrillicEndBits, forKey: .cyrillicEndBits)
+        // Written only when on, as the word context.
         if typoWordRank != 0 {
             try container.encode(typoWordRank, forKey: .typoWordRank)
             try container.encode(typoWordGap, forKey: .typoWordGap)

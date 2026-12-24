@@ -168,6 +168,7 @@ struct PackPolicy: Sendable {
         excluded: [
             "class.code": "The text is code of six repositories (Apache-2.0, MIT, PostgreSQL License): data/SOURCES.md keeps it out of the public package.",
             "tech.ruso": heavy, "class.oov": heavy, "class.brands": heavy,
+            "typos.head.ru": "Added after the pack layoutbench-v1-e1 was published; it joins the pack with the next epoch.",
             "class.oov.uk": heavy, "class.brands.uk": heavy,
         ].merging(
             ["abbrev", "capslock", "prose.be", "prose.kk", "class.caps", "class.caps.uk", "class.cli.uk", "class.collision.uk",

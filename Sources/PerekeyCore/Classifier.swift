@@ -120,9 +120,11 @@ public struct Classifier: Sendable {
         public var typoWordGap: UInt8 = 64
         /// A word typed in a Cyrillic layout switches to Latin inside the word
         /// only when its first 3–4 keys cost at least this many bits less read
-        /// as Latin; else its end decides. 0 is off (docs/classifier.md,
-        /// «Набранное кириллицей ждёт конца слова»).
-        public var cyrillicPrefixBits = 0.0
+        /// as Latin; else its end decides. 0 is off: the first letters alone
+        /// decide. On from `perekey-eval play` (docs/classifier.md, «Набранное
+        /// кириллицей ждёт конца слова»): corrections that spoil a word fall
+        /// by a third.
+        public var cyrillicPrefixBits = 30.0
         /// The other half of that rule: a word that waited, starts like no word
         /// of its language and reads at least this many bits cheaper in Latin
         /// switches at its end even where the guards of noise and capitals
@@ -130,8 +132,8 @@ public struct Classifier: Sendable {
         /// reading in the dictionary that looks like a word ("gpt"), or when the
         /// typed one has no vowel (`cheaperIsEnough`). A domain or a path leads
         /// by this much in its runs of letters (`startDecides`). Read only with
-        /// `cyrillicPrefixBits` above 0; 0 is off.
-        public var cyrillicEndBits = 0.0
+        /// `cyrillicPrefixBits` above 0; 0 is off. 20 from the same measure.
+        public var cyrillicEndBits = 20.0
 
         public init() {}
     }
@@ -1383,14 +1385,14 @@ extension Classifier.Options: Codable {
         // Written only when on: the file of a limit of 0 is the file of
         // before the word context, byte for byte.
         if wordContextLimit != 0 { try container.encode(wordContextLimit, forKey: .wordContextLimit) }
-        // The rules of short words always, whatever their value: a session
-        // records the options it ran with, and a record without these keys is
-        // one from before the rules (`ClassifierSpec` reads it as off).
+        // The rules that are on by default always, whatever their value: a
+        // session records the options it ran with, and a record without these
+        // keys is one from before the rules (`ClassifierSpec` reads it as off).
         try container.encode(shortWordSentenceStart, forKey: .shortWordSentenceStart)
         try container.encode(shortWordsCarried, forKey: .shortWordsCarried)
-        if cyrillicPrefixBits != 0 { try container.encode(cyrillicPrefixBits, forKey: .cyrillicPrefixBits) }
-        if cyrillicEndBits != 0 { try container.encode(cyrillicEndBits, forKey: .cyrillicEndBits) }
-        // Likewise: written only when on.
+        try container.encode(cyrillicPrefixBits, forKey: .cyrillicPrefixBits)
+        try container.encode(cyrillicEndBits, forKey: .cyrillicEndBits)
+        // Written only when on, as the word context.
         if typoWordRank != 0 {
             try container.encode(typoWordRank, forKey: .typoWordRank)
             try container.encode(typoWordGap, forKey: .typoWordGap)

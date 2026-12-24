@@ -264,25 +264,26 @@ perekey-eval run --model .build/model --corpus .build/eval/corpus-50000-seed1-wo
 «mp4»…), ни один случай набора не стал хуже. Два пути набора и без правила
 выходят наполовину («gitlab.com/a» → «пшедфиюсщь/a», так же «vk.com/feed»): это
 прежний предел, первая часть пути остаётся, вторая переключается. Вне набора
-есть и потери правила, они названы в «Цене включения». Проверять после любой смены правила:
+есть и потери правила, они названы в «Цене». Проверять после любой смены правила:
 
 ```sh
-perekey-eval play --cases eval/cases/tech.ru-keys.jsonl --model .build/model --out .build/tech-off
-perekey-eval play --cases eval/cases/tech.ru-keys.jsonl --model .build/model --out .build/tech-on \
-    --options '{"cyrillicPrefixBits":30,"cyrillicEndBits":20}'
+perekey-eval play --cases eval/cases/tech.ru-keys.jsonl --model .build/model --out .build/tech-off \
+    --options '{"cyrillicPrefixBits":0,"cyrillicEndBits":0}'
+perekey-eval play --cases eval/cases/tech.ru-keys.jsonl --model .build/model --out .build/tech-on
 perekey-eval diff .build/tech-off .build/tech-on
 ```
 
-**Вывод: по умолчанию выключено.** Планки `eval/gates.json`: взяты 54 из 59, не
-взяты пять, все в профиле `office` (0,3 `lang.rus-se` + 0,7 `prose.tatoeba`):
-вред, события вреда, тихий вред, порча, спорно. Всё расхождение — `lang.rus-se`:
-вред +2 токена и порча +1. Вред — каскад в `stuck`: слово в заглавных теперь
-починено, и раскладка после него осталась латинской. Включить — два числа в
-`Classifier.Options`; тогда нужны строки `accepted` для `profile:office` и ключи в
-`ClassifierSpec` для записей без них. Для пробы:
-`QUALITY_HEAD_OPTIONS='{"cyrillicPrefixBits":30,"cyrillicEndBits":20}' QUALITY_BASE=origin/main scripts/quality.sh`.
+**Вывод: по умолчанию включено** (30 и 20, решение от 24.12.2026). Планки
+`eval/gates.json`: взяты 54 из 59. Пять остальных, все в профиле `office`
+(0,3 `lang.rus-se` + 0,7 `prose.tatoeba`: вред, события вреда, тихий вред, порча,
+спорно), приняты исключением — строки `accepted`, PR #65. Всё расхождение —
+`lang.rus-se`: вред +2 токена и порча +1. Вред — каскад в `stuck`: слово в
+заглавных теперь починено, и раскладка после него осталась латинской. Против
+этого — порча 266 → 180 на всех наборах. Запись сеанса без этих ключей сделана
+до правила: `ClassifierSpec` читает её с выключенным. Выключить для пробы:
+`--options '{"cyrillicPrefixBits":0,"cyrillicEndBits":0}'`.
 
-**Цена включения.**
+**Цена.**
 
 - Английское слово, набранное в русской раскладке, стоит кириллицей до пробела,
   знака, Return или Tab. В замере рано переключались 5 356 латинских слов, с

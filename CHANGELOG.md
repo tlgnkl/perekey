@@ -11,15 +11,14 @@ differently, what was fixed.
 
 ## [Unreleased]
 
-### Added
-
-- **A rule that lets a word typed in a Russian layout wait for its end**, off
-  by default. A loanword or a typo at the start of a word ("ентити", "усдовие")
-  no longer jumps to English on the third letter with it on. It is measured in
-  docs/classifier.md and stays off: one of the quality bars is not met yet.
-
 ### Changed
 
+- **A word typed in a Russian layout now waits for its end.** A loanword or a
+  typo at the start of a word ("ентити", "усдовие") no longer jumps to English
+  on the third letter. The price: an English word typed in a Russian layout
+  often switches at the space, a punctuation mark or Return, not on its first
+  letters, and one you leave without any of these (a click on Send) stays as
+  typed.
 - **A word you undo twice is remembered without a question.** Undo the
   correction of the same word a second time in the same app, and Perekey
   stops changing it there, shows «Remembered “word” · Forget» and lists it in

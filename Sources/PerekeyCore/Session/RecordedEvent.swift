@@ -19,9 +19,10 @@ public struct ClassifierSpec: Hashable, Sendable {
 }
 
 /// A record keeps the options of its session whole (`Classifier.Options.encode`
-/// writes every key). One without the keys of the rules of short words was
-/// recorded before them: it reads with the rules off, so a replay plays what
-/// the session did. (A candidate's `--candidate-options` keeps the defaults
+/// writes the key of every rule that is on by default). One without the keys
+/// of the rules of short words or of the Cyrillic word that waits was recorded
+/// before them: it reads with the rules off, so a replay plays what the
+/// session did. (A candidate's `--candidate-options` keeps the defaults
 /// for a key left out: that is `Classifier.Options` alone.)
 extension ClassifierSpec: Codable {
     private enum CodingKeys: String, CodingKey { case languages, options }
@@ -39,6 +40,8 @@ extension ClassifierSpec: Codable {
         let written = Set(try container.nestedContainer(keyedBy: Keys.self, forKey: .options).allKeys.map(\.stringValue))
         if !written.contains("shortWordSentenceStart") { options.shortWordSentenceStart = false }
         if !written.contains("shortWordsCarried") { options.shortWordsCarried = 0 }
+        if !written.contains("cyrillicPrefixBits") { options.cyrillicPrefixBits = 0 }
+        if !written.contains("cyrillicEndBits") { options.cyrillicEndBits = 0 }
     }
 
     public func encode(to encoder: any Encoder) throws {

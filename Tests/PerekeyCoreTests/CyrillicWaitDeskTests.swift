@@ -153,6 +153,7 @@ import Testing
         var options = Classifier.Options()
         options.personalNoiseCost = .infinity
         options.cyrillicPrefixBits = 30
+        options.cyrillicEndBits = 0
         let kept = Classifier(model: Self.model, options: options)
         let decision = kept.classify(Fixture.abc.strokes("helLO"), typed: Fixture.russian, other: Fixture.abc)
         #expect(decision.verdict == .keep && decision.reason == .mixedCase, "without the end rule")

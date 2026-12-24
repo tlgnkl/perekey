@@ -80,8 +80,21 @@ public struct HintPause: Equatable, Sendable {
     private let giveUpAt: Double
     private let survivesKeys: Bool
 
-    /// `survivesKeys`: a key puts the hint off instead of dropping it. For the
-    /// learning question, which comes while the user types on.
+    /// What waits: a key drops an ordinary hint and only puts off the others.
+    public enum Notice: Sendable {
+        /// Says something about the text as it stands: stale after a key.
+        case ordinary
+        /// The learning question, which comes while the user types on.
+        case question
+        /// «Remembered “word” · Forget»: the only word about a silent learning.
+        case learned
+    }
+
+    public init(for notice: Notice, now: Double) {
+        self.init(survivesKeys: notice != .ordinary, now: now)
+    }
+
+    /// `survivesKeys`: a key puts the hint off instead of dropping it.
     public init(survivesKeys: Bool, now: Double) {
         self.survivesKeys = survivesKeys
         showAt = now + Self.quiet

@@ -20,6 +20,14 @@ differently, what was fixed.
 
 ### Changed
 
+- **A word you undo twice is remembered without a question.** Undo the
+  correction of the same word a second time in the same app, and Perekey
+  stops changing it there, shows «Remembered “word” · Forget» and lists it in
+  Settings → Words. The message waits until you pause typing, and its
+  «Forget» takes back only this last step. A second app makes it everywhere. Before, it asked «Stop
+  changing “word”?» and learned nothing until you answered. A single undo can
+  still ask, «No» starts the count over, and words that were already waiting
+  for your answer are learned at your next undo, not by the update.
 - **The correction hint keeps out of your way.** It now comes up when you
   pause, not in the middle of fast typing, and sits above the line, where the
   text you type next does not go. It closes as soon as you type, click, scroll

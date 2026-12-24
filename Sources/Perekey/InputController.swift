@@ -532,18 +532,20 @@ final class InputController {
         }
     }
 
-    /// Counts an undone correction towards learning its word, and asks at the
-    /// threshold (docs/classifier.md, «Обучение»).
+    /// Counts an undone correction towards learning its word; at the threshold
+    /// the word is learned or asked about (docs/classifier.md, «Обучение»).
     private func countUndo(_ report: UndoReport) {
         // The onboarding demo undoes «ghbdtn» on purpose: that teaches nothing.
         guard !(appModes.isDemoFront && AppModeController.isDemoWord(report.word)) else { return }
         let now = Date()
         let readings = WordRules.readings(of: report.word, in: sources.layouts)
         var step = LearningStep(outcome: .off, oldRule: .nothing)
+        let before = wordsBeforeLearning(at: now)
         store.update {
             step = $0.words.count(report, at: now.timeIntervalSince1970, day: Self.day(of: now), readings: readings)
         }
         journal(LearningJournal.Entry(undo: report, step: step, at: now.timeIntervalSince1970))
+        if let learned = step.learned { return confirmLearned(learned, taughtIn: report.app, before: before) }
         guard let question = step.question else { return }
         if let onLearningQuestion { onLearningQuestion(question) } else { ask(question) }
     }
@@ -561,12 +563,34 @@ final class InputController {
 
     /// The press on the question: record it, and confirm with «Forget» when the word was learned.
     func confirm(_ question: LearningQuestion, _ choice: LearningAnswer) {
+        let before = wordsBeforeLearning(at: Date())
         guard let learned = answer(question, choice) else { return }
+        confirmLearned(learned, taughtIn: question.app, before: before)
+    }
+
+    /// The word lists to go back to if «Forget» takes a learning back; the expired candidates are not among them.
+    private func wordsBeforeLearning(at now: Date) -> WordRules {
+        var words = store.settings.words
+        words.expireCandidates(at: now.timeIntervalSince1970)
+        return words
+    }
+
+    /// «Remembered “word” · Forget». With the hint off the word is learned in
+    /// silence: Settings → Words lists it.
+    private func confirmLearned(_ learned: LearnedWord, taughtIn app: String?, before: WordRules) {
         guard store.settings.caretHint != .off else { return }
         hint.showLearned(word: learned.word) { [weak self] in
-            self?.store.update { $0.words.forget(learned.word, app: learned.app) }
+            self?.takeBack(learned, taughtIn: app, before: before)
             self?.hint.hide()
         }
+    }
+
+    /// «Forget» on the hint (`WordRules.takeBack`). The journal gets the entry removed, if it was still there.
+    private func takeBack(_ learned: LearnedWord, taughtIn app: String?, before: WordRules) {
+        var removed: LearnedWord?
+        store.update { removed = $0.words.takeBack(learned, taughtIn: app, before: before) }
+        guard let removed else { return }
+        journal(LearningJournal.Entry(forgot: removed, at: Date().timeIntervalSince1970))
     }
 
     /// The user's answer to a `LearningQuestion`. Returns the word learned, if any.
@@ -585,10 +609,13 @@ final class InputController {
     /// learned for this app. `app` is the focus the machine saw, as for the undos.
     private func unlearn(_ original: String, _ text: String, app: String?) {
         guard !isDemo(original, text) else { return }
+        let before = store.settings.words.learned
         var unlearned: Unlearned?
         store.update { unlearned = $0.words.unlearn(typed: original, retyped: text, app: app) }
         guard let unlearned else { return }
-        journal(LearningJournal.Entry(unlearned: unlearned, app: app, at: Date().timeIntervalSince1970))
+        let learnedTime = before.first { $0.word == unlearned.word && $0.app == unlearned.app }?.lastUndoneAt
+        journal(LearningJournal.Entry(unlearned: unlearned, app: app, learnedTime: learnedTime,
+                                      at: Date().timeIntervalSince1970))
         onUnlearned?(unlearned)
     }
 

@@ -1273,7 +1273,8 @@ perekey-eval learning vocabulary --run .build/quality/runs/main --out eval/learn
 `answer`, `unlearn`), только ответ даёт политика:
 
 1. `Effect.undoSettled` → `WordRules.count(report, at:, day:, readings:, options:)`.
-2. Вопрос (`LearningStep.question`) → ответ по `answer` → `WordRules.answer`.
+2. Выучено без вопроса (`LearningStep.learned`) или вопрос
+   (`LearningStep.question`) → ответ по `answer` → `WordRules.answer`.
 3. Слово выучено или забыто → снимок настроек (`AppSettings.snapshot`:
    исключения, исключения по программам) → `settingsChanged` в машину.
 4. Перенабор `convertLastWord` (`EvalDesk.posted`, origin `manual`) →
@@ -1293,8 +1294,8 @@ perekey-eval learning vocabulary --run .build/quality/runs/main --out eval/learn
 | `harmed` | слова, которые человек хотел оставить, а Perekey поправил, до ответа человека |
 | правок руками (`interventions`) | отмены (Backspace, кнопка) и перенаборы руками. День 1 и последний день — отдельно |
 | вмешательств до тишины на слово (`interventionsToSilence`) | среднее **только по замолчавшим** словам: отмены слова, которое человек хотел оставить, за весь прогон, у слов с вредом, чьё последнее такое появление обошлось без отмены (`wordsSilent` из `wordsHarmed`). Слова, которые так и не замолчали, в среднее не входят; их число — `wordsNeverSilent` (`wordsHarmed − wordsSilent`), в отчёте «words that never went silent», в таблице точек столбец `neverSilent` |
-| выучено (`learnedWords`) | слова, выученные хотя бы раз; `asked` — вопросов задано (слово, забытое перенабором и выученное снова, спрашивают снова) |
-| ложно выучено (`falseLearned`) | слова, выученные впервые на очках случайных Backspace (`Word.learnedByAccident`): без очков, которые дали Backspace «ради пробела» с продолжением набора (`accidentContinues`), очков слова при вопросе было бы меньше порога. Очки считает стенд по разности очков кандидата `WordRules` до и после отмены; `Word.accidentPoints` — очки слова от случайных Backspace. Слово, выученное отменами руками, не ложное, даже если человек его потом не хотел оставить (для этого есть `learnedThenNeeded`). `falseLearnedPer1000Accidents` — на 1000 случайных Backspace |
+| выучено (`learnedWords`) | слова, выученные хотя бы раз; `asked` — вопросов задано; слово, выученное без вопроса на второй отмене, в `asked` не добавляется |
+| ложно выучено (`falseLearned`) | слова, выученные впервые на очках случайных Backspace (`Word.learnedByAccident`): без очков, которые дали Backspace «ради пробела» с продолжением набора (`accidentContinues`), очков слова было бы меньше порога, а у выученного без вопроса — или отмен меньше `undosToLearn`. Очки считает стенд по разности очков кандидата `WordRules` до и после отмены; `Word.accidentPoints` — очки слова от случайных Backspace. Слово, выученное отменами руками, не ложное, даже если человек его потом не хотел оставить (для этого есть `learnedThenNeeded`). `falseLearnedPer1000Accidents` — на 1000 случайных Backspace |
 | выучено и потом нужно исправить (`learnedThenNeeded`) | выученные слова, у которых потом было появление с другим прочтением (`neededAfterLearned`): Perekey слово не тронул, человек перенабрал руками |
 | `oldRuleWouldLearn` | слова, которые правило до подсчёта очков (`LearningStep.OldRule.learn`) выучило бы первой же отменой |
 | `leftWrong` | слова, оставшиеся неверными в конце сообщения |

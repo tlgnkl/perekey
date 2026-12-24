@@ -19,6 +19,7 @@ public enum LearningOptionsTable {
         "frequentThreshold": { $0.frequentThreshold = try whole($1, "frequentThreshold") },
         "candidateLifetime": { $0.candidateLifetime = $1 },
         "appsForEverywhere": { $0.appsForEverywhere = try whole($1, "appsForEverywhere") },
+        "undosToLearn": { $0.undosToLearn = try whole($1, "undosToLearn") },
     ]
 
     /// The names the table knows.

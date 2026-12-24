@@ -89,6 +89,16 @@ import Testing
         #expect(!waits)
     }
 
+    @Test func aKeyInThePauseDoesNotLoseALearnedWord() {
+        var pause = HintPause(for: .learned, now: 0)
+        let waits = pause.typed(at: 0.2)
+        #expect(waits)
+        #expect(pause.showAt == 0.2 + HintPause.quiet)
+        var ordinary = HintPause(for: .ordinary, now: 0)
+        let stays = ordinary.typed(at: 0.2)
+        #expect(!stays)
+    }
+
     @Test func restingFingersAreNoScroll() {
         var scroll = HintScroll()
         let moves: [(CGFloat, CGFloat)] = [(0, 0), (1, -2), (0, -6)]

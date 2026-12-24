@@ -9,8 +9,10 @@
 /// evidence (`LearningOptions`): the hint's button and the shortcuts are
 /// sure, a Backspace counts only once what comes after it says the user
 /// kept the word (`UndoWatch`). At the threshold of the undone decision
-/// (`threshold(for:options:frequentRank:)`) the app asks the user
-/// (`WordRules.count`), and the answer sets the scope: this app or everywhere.
+/// (`threshold(for:options:frequentRank:)`) a word undone `undosToLearn`
+/// times in the app is learned at once; reached with fewer undos, the app asks
+/// the user, and the answer sets the scope: this app or everywhere
+/// (`WordRules.count`).
 public struct LearningOptions: Hashable, Sendable {
     /// Evidence of an undo by the hint's button or a shortcut.
     public var explicitWeight = 2
@@ -31,6 +33,9 @@ public struct LearningOptions: Hashable, Sendable {
     public var candidateLifetime: Double = 30 * 86_400
     /// A word learned in this many apps is learned everywhere.
     public var appsForEverywhere = 2
+    /// The counted undos of a word in one app that learn it at the threshold
+    /// without a question. Fewer at the threshold: ask.
+    public var undosToLearn = 2
 
     public init() {}
 
@@ -42,7 +47,7 @@ public struct LearningOptions: Hashable, Sendable {
         }
     }
 
-    /// How much evidence it takes to ask about a word, by what the
+    /// How much evidence it takes to ask about or learn a word, by what the
     /// classifier made of the correction the user undid. `frequentRank` is
     /// the classifier's `shortWordRank`. A correction without a decision (a
     /// typo, «ё», a switch inside the word) takes `ordinaryThreshold`.
@@ -206,6 +211,8 @@ public struct LearningStep: Hashable, Sendable {
         case counted
         /// At the threshold: ask the user (`question`).
         case ask
+        /// At the threshold after `LearningOptions.undosToLearn` undos in the app: learned (`learned`).
+        case learned
     }
 
     /// What the rule before evidence did with the same undo: learn the word
@@ -220,20 +227,23 @@ public struct LearningStep: Hashable, Sendable {
     public var threshold: Int
     public var oldRule: OldRule
     public var question: LearningQuestion?
+    /// The entry learned without a question.
+    public var learned: LearnedWord?
 
     public init(outcome: Outcome, evidence: Int = 0, threshold: Int = 0, oldRule: OldRule,
-                question: LearningQuestion? = nil)
+                question: LearningQuestion? = nil, learned: LearnedWord? = nil)
     {
         self.outcome = outcome
         self.evidence = evidence
         self.threshold = threshold
         self.oldRule = oldRule
         self.question = question
+        self.learned = learned
     }
 }
 
 /// «Больше не менять “jrtq”? Только здесь / Везде / Нет»: the word reached
-/// its threshold. The answer goes to `WordRules.answer`.
+/// its threshold with one undo. The answer goes to `WordRules.answer`.
 public struct LearningQuestion: Hashable, Sendable {
     public var word: String
     /// The app it was asked in; nil when the focus was unknown, and "Только здесь" then means everywhere.
@@ -262,7 +272,7 @@ public enum LearningAnswer: String, Hashable, Sendable, Codable {
     case here
     /// «Везде».
     case everywhere
-    /// «Нет»: keep correcting; the evidence starts over.
+    /// «Нет»: keep correcting; the evidence and the undos start over.
     case no
 }
 

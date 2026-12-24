@@ -19,8 +19,17 @@ import Testing
 
     /// Counts `report` at `seconds`, numbering days from 1970 as the app does.
     @discardableResult
-    static func count(_ report: UndoReport, in words: inout WordRules, at seconds: Double = day) -> LearningStep {
-        words.count(report, at: seconds, day: Int(seconds / 86_400))
+    static func count(_ report: UndoReport, in words: inout WordRules, at seconds: Double = day,
+                      options: LearningOptions = LearningOptions()) -> LearningStep
+    {
+        words.count(report, at: seconds, day: Int(seconds / 86_400), options: options)
+    }
+
+    /// No word is learned without an answer: for the tests of the question and the pane.
+    static var askOnly: LearningOptions {
+        var options = LearningOptions()
+        options.undosToLearn = .max
+        return options
     }
 
     // MARK: - Weights and thresholds
@@ -61,17 +70,18 @@ import Testing
 
     // MARK: - Counting
 
-    @Test func oneButtonUndoOfAFrequentWordAsksNothingTwoAsk() {
+    @Test func oneButtonUndoOfAFrequentWordAsksNothingTwoLearn() {
         // «окей»: the other reading is frequent, so it takes 3.
         var words = WordRules()
         let first = Self.count(Self.report(threshold: 3), in: &words)
         #expect(first.outcome == .counted && first.evidence == 2 && first.oldRule == .learn)
         #expect(words.learned.isEmpty, "nothing is learned without asking")
         let second = Self.count(Self.report(threshold: 3), in: &words, at: Self.day + 60)
-        #expect(second.outcome == .ask && second.evidence == 4)
-        #expect(second.question == LearningQuestion(word: "jrtq", app: Self.textEdit))
-        #expect(words.learned.isEmpty)
-        #expect(!words.contains("jrtq"), "a candidate is still corrected")
+        #expect(second.outcome == .learned && second.evidence == 4 && second.question == nil)
+        #expect(second.learned == LearnedWord(word: "jrtq", learnedAt: Self.day, undoCount: 2,
+                                              lastUndoneAt: Self.day + 60, app: Self.textEdit))
+        #expect(words.learned == second.learned.map { [$0] })
+        #expect(words.candidates.isEmpty)
     }
 
     @Test func backspaceCountsOnlyWhenTheWordWasKept() {
@@ -84,24 +94,169 @@ import Testing
         let kept = Self.count(Self.report(.backspace, .continued), in: &words)
         #expect(kept.outcome == .counted && kept.evidence == 1)
         let again = Self.count(Self.report(.backspace, .continued), in: &words, at: Self.day + 60)
-        #expect(again.outcome == .ask && again.evidence == 2)
+        #expect(again.outcome == .learned && again.evidence == 2)
     }
 
     @Test func anotherDayAddsOne() {
         var words = WordRules()
         Self.count(Self.report(.backspace, .continued, threshold: 3), in: &words)
         let next = Self.count(Self.report(.backspace, .continued, threshold: 3), in: &words, at: Self.day + 86_400)
-        #expect(next.evidence == 3 && next.outcome == .ask)
+        #expect(next.evidence == 3 && next.outcome == .learned)
     }
 
-    @Test func noAnswerKeepsTheCandidateAndAsksAgain() {
+    @Test func aSecondCountedUndoLearnsAfterAnUnansweredQuestion() {
         var words = WordRules()
         #expect(Self.count(Self.report(), in: &words).outcome == .ask)
-        #expect(words.candidates.count == 1)
-        let again = Self.count(Self.report(.backspace, .continued), in: &words, at: Self.day + 10)
-        #expect(again.outcome == .ask && again.evidence == 3)
+        #expect(words.candidates.count == 1 && words.learned.isEmpty, "one undo never learns by itself")
         #expect(Self.count(Self.report(.backspace, .punctuation), in: &words).outcome == .noEvidence,
-                "only a counted undo asks")
+                "only a counted undo learns")
+        let again = Self.count(Self.report(.backspace, .continued), in: &words, at: Self.day + 10)
+        #expect(again.outcome == .learned && again.evidence == 3)
+        #expect(words.isLearned("jrtq", in: Self.textEdit) && !words.isLearned("jrtq", in: Self.notes))
+    }
+
+    @Test func theNumberOfUndosToLearnIsAnOption() {
+        var options = LearningOptions()
+        options.undosToLearn = 3
+        var words = WordRules()
+        #expect(Self.count(Self.report(), in: &words, options: options).outcome == .ask)
+        #expect(Self.count(Self.report(), in: &words, options: options).outcome == .ask)
+        #expect(Self.count(Self.report(), in: &words, options: options).outcome == .learned)
+    }
+
+    @Test func belowTheThresholdTwoUndosLearnNothing() {
+        var words = WordRules()
+        for _ in 0..<2 {
+            #expect(Self.count(Self.report(.backspace, .continued, threshold: 3), in: &words).outcome == .counted)
+        }
+        #expect(words.learned.isEmpty)
+    }
+
+    @Test func aSecondAppAtItsThresholdLearnsEverywhereWithoutAQuestion() {
+        var words = WordRules()
+        Self.count(Self.report(), in: &words)
+        #expect(Self.count(Self.report(), in: &words).learned?.app == Self.textEdit)
+        // One undo in the other app asks, two learn: and two apps are everywhere.
+        #expect(Self.count(Self.report(app: Self.notes), in: &words).outcome == .ask)
+        let second = Self.count(Self.report(app: Self.notes), in: &words)
+        #expect(second.outcome == .learned && second.learned?.app == nil)
+        #expect(words.learned.map(\.app) == [nil] && words.candidates.isEmpty)
+    }
+
+    @Test func aWordRipeInAnotherAppIsLearnedEverywhere() {
+        var words = WordRules()
+        Self.count(Self.report(), in: &words) // ripe in TextEdit, not answered
+        Self.count(Self.report(app: Self.notes), in: &words)
+        #expect(Self.count(Self.report(app: Self.notes), in: &words).learned?.app == nil)
+    }
+
+    @Test func noStartsTheUndosOver() throws {
+        var words = WordRules()
+        let question = try #require(Self.count(Self.report(), in: &words).question)
+        words.answer(question, .no, at: Self.day)
+        #expect(words.candidates.first?.evidence == 0 && words.candidates.first?.undoCount == 0)
+        #expect(Self.count(Self.report(), in: &words).outcome == .ask, "one undo after «Нет» is the first again")
+        #expect(Self.count(Self.report(), in: &words).outcome == .learned)
+    }
+
+    @Test func theUndosAnOlderNoLeftDoNotCount() throws {
+        // 0.3.0 zeroed the evidence on «Нет» and kept the undos.
+        let json = #"{"learning":2,"candidates":[{"word":"jrtq","app":"com.apple.TextEdit","evidence":0,"threshold":2,"undoCount":2,"firstUndoneAt":1728000000,"lastCountedAt":1728000000,"lastCountedDay":19999}]}"#
+        var words = try JSONDecoder().decode(WordRules.self, from: Data(json.utf8))
+        let first = Self.count(Self.report(), in: &words)
+        #expect(first.outcome == .ask && first.evidence == 2, "no bonus for another day either")
+        #expect(words.learned.isEmpty && words.candidates.first?.undoCount == 1)
+        #expect(Self.count(Self.report(), in: &words).outcome == .learned)
+    }
+
+    /// Learned in TextEdit, then by two undos in Notes, which makes it everywhere.
+    static func promoted() -> (words: WordRules, before: WordRules, entry: LearnedWord) {
+        var words = WordRules()
+        count(report(), in: &words)
+        count(report(), in: &words)
+        count(report(app: notes), in: &words)
+        count(report(.backspace, .continued, app: "other"), in: &words)
+        let before = words
+        let entry = count(report(app: notes), in: &words, at: day + 1).learned!
+        return (words, before, entry)
+    }
+
+    @Test func forgetAfterAPromotionKeepsTheEarlierLearning() {
+        var (words, before, entry) = Self.promoted()
+        #expect(entry.app == nil && words.candidates.isEmpty)
+        #expect(words.takeBack(entry, taughtIn: Self.notes, before: before) == entry)
+        #expect(words.learned.map(\.app) == [Self.textEdit])
+        #expect(words.learned == before.learned)
+        #expect(words.candidates.map(\.app) == ["other"], "the count in Notes starts over")
+    }
+
+    @Test func aWordForgottenIsLearnedAgain() {
+        var (words, before, entry) = Self.promoted()
+        words.takeBack(entry, taughtIn: Self.notes, before: before)
+        #expect(Self.count(Self.report(app: Self.notes), in: &words).outcome == .ask)
+        #expect(Self.count(Self.report(app: Self.notes), in: &words).learned?.app == nil)
+    }
+
+    @Test func forgetOfAWordForOneAppLeavesNothingBehind() {
+        var words = WordRules()
+        Self.count(Self.report(), in: &words)
+        let before = words
+        let entry = Self.count(Self.report(), in: &words).learned!
+        words.takeBack(entry, taughtIn: Self.textEdit, before: before)
+        #expect(words.learned.isEmpty && words.candidates.isEmpty)
+    }
+
+    @Test func forgetAfterAnAnswerGivesTheOtherAppsBack() throws {
+        var words = WordRules()
+        Self.count(Self.report(.backspace, .continued, app: Self.notes), in: &words)
+        let question = try #require(Self.count(Self.report(), in: &words).question)
+        let before = words
+        let answered = words.answer(question, .everywhere, at: Self.day)
+        let entry = try #require(answered)
+        words.takeBack(entry, taughtIn: question.app, before: before)
+        #expect(words.learned.isEmpty && words.candidates.map(\.app) == [Self.notes])
+    }
+
+    @Test func forgetRestoresNothingOverALaterChange() {
+        var (words, before, entry) = Self.promoted()
+        Self.count(Self.report(), in: &words, at: Self.day + 9) // one more undo of the learned word
+        #expect(words.takeBack(entry, taughtIn: Self.notes, before: before)?.undoCount == entry.undoCount + 1)
+        #expect(words.learned.isEmpty && words.candidates.isEmpty)
+
+        var (gone, earlier, taught) = Self.promoted()
+        gone.add("jrtq")
+        let kept = gone
+        #expect(gone.takeBack(taught, taughtIn: Self.notes, before: earlier) == nil)
+        #expect(gone == kept)
+    }
+
+    @Test func journalLinksAWordMadeEverywhereInSettings() throws {
+        var words = WordRules()
+        Self.count(Self.report(), in: &words)
+        Self.count(Self.report(), in: &words, at: Self.day + 5)
+        let merged = words.learnEverywhere("jrtq", at: Self.day + 100)
+        let learned = try #require(merged)
+        let answer = LearningJournal.Entry(answer: .everywhere, to: LearningQuestion(word: "jrtq", app: Self.textEdit),
+                                           learned: learned, at: Self.day + 100)
+        let forgot = LearningJournal.Entry(forgot: learned, at: Self.day + 200)
+        #expect(forgot.learnedTime == answer.learnedTime && answer.learnedTime == Self.day + 5)
+    }
+
+    @Test func anAutoLearnedWordRetypedByHandIsForgotten() {
+        var words = WordRules()
+        Self.count(Self.report(), in: &words)
+        Self.count(Self.report(), in: &words)
+        #expect(words.unlearn(typed: "jrtq", retyped: "окей", app: Self.textEdit)
+            == Unlearned(word: "jrtq", app: Self.textEdit))
+        #expect(words.learned.isEmpty && words.candidates.isEmpty)
+    }
+
+    @Test func wordsAlreadyWaitingAreLearnedByTheNextUndoNotByTheUpdate() throws {
+        // As 0.3.0 left it: ripe after two undos, not answered.
+        let json = #"{"learning":2,"candidates":[{"word":"jrtq","app":"com.apple.TextEdit","evidence":4,"threshold":2,"undoCount":2,"firstUndoneAt":1728000000,"lastCountedAt":1728000000,"lastCountedDay":20000}]}"#
+        var words = try JSONDecoder().decode(WordRules.self, from: Data(json.utf8))
+        #expect(words.learned.isEmpty && words.pendingCandidates.map(\.word) == ["jrtq"])
+        #expect(Self.count(Self.report(), in: &words).outcome == .learned)
     }
 
     @Test func candidatesAreCountedPerApp() {
@@ -196,7 +351,7 @@ import Testing
     @Test func answeringTwiceKeepsOneEntry() throws {
         var words = WordRules()
         let first = try #require(Self.count(Self.report(), in: &words).question)
-        let second = try #require(Self.count(Self.report(), in: &words, at: Self.day + 1).question)
+        let second = try #require(Self.count(Self.report(), in: &words, at: Self.day + 1, options: Self.askOnly).question)
         words.answer(first, .here, at: Self.day + 2)
         words.answer(second, .here, at: Self.day + 3)
         #expect(words.learned.count == 1)
@@ -278,12 +433,12 @@ import Testing
         #expect(second.reachedElsewhere && second.choices == [.everywhere, .no])
     }
 
-    @Test func unansweredQuestionLeavesACandidateTheNextUndoAsksAgain() throws {
+    @Test func anUnansweredQuestionLeavesTheCandidatePending() throws {
         var words = WordRules()
         let question = try #require(Self.count(Self.report(), in: &words).question)
         #expect(words.learned.isEmpty)
         #expect(words.pendingCandidates.map(\.word) == ["jrtq"])
-        let again = try #require(Self.count(Self.report(), in: &words, at: Self.day + 1).question)
+        let again = try #require(Self.count(Self.report(), in: &words, at: Self.day + 1, options: Self.askOnly).question)
         #expect(again == question)
     }
 
@@ -298,7 +453,7 @@ import Testing
         var words = WordRules()
         Self.count(Self.report(.backspace, .continued, threshold: 3), in: &words)
         #expect(words.candidates.count == 1 && words.pendingCandidates.isEmpty)
-        Self.count(Self.report(.button, threshold: 3), in: &words, at: Self.day + 1)
+        Self.count(Self.report(.button, threshold: 3), in: &words, at: Self.day + 1, options: Self.askOnly)
         #expect(words.pendingCandidates.map(\.word) == ["jrtq"])
     }
 
@@ -409,8 +564,9 @@ import Testing
         let step = Self.count(Self.report(.backspace, .continued, app: Self.notes), in: &words)
         #expect(step.outcome == .ask && step.question?.app == Self.notes)
         #expect(words.candidates.map(\.app) == [Self.notes], "nothing stays global")
-        let learned = words.answer(try #require(step.question), .here, at: Self.day)
-        #expect(learned?.app == Self.notes && learned?.undoCount == 2)
+        #expect(words.learned.isEmpty, "the undo of the older version is of no known app: it asks")
+        let second = Self.count(Self.report(.backspace, .continued, app: Self.notes), in: &words)
+        #expect(second.outcome == .learned && second.learned?.app == Self.notes && second.learned?.undoCount == 3)
         #expect(words.candidates.isEmpty)
     }
 
@@ -422,6 +578,37 @@ import Testing
     }
 
     // MARK: - Journal
+
+    @Test func journalRecordsAWordLearnedWithoutAQuestion() throws {
+        var words = WordRules()
+        Self.count(Self.report(), in: &words)
+        let report = Self.report()
+        let entry = LearningJournal.Entry(undo: report, step: Self.count(report, in: &words), at: 2)
+        #expect(entry.outcome == .learned && entry.everywhere == false)
+        let journal = LearningJournal(entries: [entry])
+        #expect(try JSONDecoder().decode(LearningJournal.self, from: JSONEncoder().encode(journal)) == journal)
+    }
+
+    @Test func journalLinksAForgottenWordToTheEntryThatLearnedIt() throws {
+        var words = WordRules()
+        Self.count(Self.report(), in: &words)
+        let report = Self.report()
+        let taught = LearningJournal.Entry(undo: report, step: Self.count(report, in: &words, at: Self.day + 5),
+                                           at: Self.day + 5)
+        let forgot = LearningJournal.Entry(forgot: try #require(words.learned.first), at: Self.day + 60)
+        #expect(forgot.event == .forget && forgot.app == Self.textEdit && forgot.everywhere == false)
+        #expect(forgot.learnedTime == taught.time)
+        let journal = LearningJournal(entries: [taught, forgot])
+        let data = try JSONEncoder().encode(journal)
+        #expect(!String(decoding: data, as: UTF8.self).contains("jrtq"))
+        #expect(try JSONDecoder().decode(LearningJournal.self, from: data) == journal)
+    }
+
+    @Test func journalOfTheOlderVersionReads() throws {
+        let json = #"{"entries":[{"event":"undo","time":1,"app":"a","channel":"button","followUp":"none","threshold":2,"evidence":2,"outcome":"ask","oldRule":"learn"},{"event":"answer","time":2,"app":"a","answer":"no"}]}"#
+        let journal = try JSONDecoder().decode(LearningJournal.self, from: Data(json.utf8))
+        #expect(journal.entries.map(\.outcome) == [.ask, nil])
+    }
 
     @Test func journalKeepsTheLatestEntriesAndNoWord() throws {
         var journal = LearningJournal()

@@ -157,9 +157,12 @@ final class HintController {
             locate(content, generation: mine)
             return
         }
-        var survivesKeys = false
-        if case .question = content { survivesKeys = true }
-        pause = HintPause(survivesKeys: survivesKeys, now: askedAt)
+        let notice: HintPause.Notice = switch content {
+        case .question: .question
+        case .learned: .learned
+        default: .ordinary
+        }
+        pause = HintPause(for: notice, now: askedAt)
         waitOut(content, generation: mine)
     }
 
@@ -182,7 +185,7 @@ final class HintController {
             Task { @MainActor in
                 guard let self, self.generation == mine else { return }
                 self.locating = false
-                // A question outlives a key pressed during the lookup: wait again.
+                // A question or a learned word outlives a key pressed during the lookup: wait again.
                 if self.pause != asked { return self.waitOut(content, generation: mine) }
                 self.pause = nil
                 self.place(content, anchor: anchor, expanded: false)

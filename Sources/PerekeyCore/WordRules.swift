@@ -55,7 +55,7 @@ public struct LearningCandidate: Hashable, Sendable, Codable {
     public var evidence: Int
     /// The evidence it takes to ask, from the latest counted undo.
     public var threshold: Int
-    /// The undos counted, those that gave no evidence left out.
+    /// The undos counted, those that gave no evidence left out; "Нет" starts them over.
     public var undoCount: Int
     /// When the first counted undo was, in seconds since 1970.
     public var firstUndoneAt: Double
@@ -80,7 +80,7 @@ public struct LearningCandidate: Hashable, Sendable, Codable {
 
     public var id: String { word + "\u{0}" + (app ?? "") }
 
-    /// Reached its threshold: the user was asked, or will be at the next counted undo.
+    /// Reached its threshold: the user was asked, and the next counted undo learns the word or asks again.
     public var isRipe: Bool { evidence >= threshold }
 }
 
@@ -303,9 +303,12 @@ public struct WordRules: Hashable, Sendable {
     // MARK: - Learning from undos
 
     /// Counts an undone correction towards learning its word
-    /// (docs/classifier.md, «Обучение»). Nothing is learned here: at the
-    /// threshold the step asks (`LearningStep.question`), and the user's
-    /// answer goes to `answer`.
+    /// (docs/classifier.md, «Обучение»). At the threshold a word with
+    /// `LearningOptions.undosToLearn` counted undos in the app is learned
+    /// (`LearningStep.learned`) as "Только здесь" would learn it; with fewer
+    /// the step asks (`LearningStep.question`), and the user's answer goes to
+    /// `answer`. The undo a migrated candidate brings is of an unknown app and
+    /// is not one of them.
     ///
     /// Does nothing when learning is off, or the word is invalid or on
     /// "Мои" in some reading. When the word or one of its `readings` is on
@@ -361,7 +364,10 @@ public struct WordRules: Hashable, Sendable {
         var candidate = index.map { candidates[$0] }
             ?? LearningCandidate(word: normalized, app: app, evidence: 0, threshold: report.threshold,
                                  undoCount: 0, firstUndoneAt: seconds, lastCountedDay: day)
+        // No evidence left means «Нет»: 0.3.0 zeroed the evidence and kept the undos, so they start over here.
+        if candidate.evidence == 0 { candidate.undoCount = 0 }
         // A migrated candidate is seed evidence: it moves to the app of the first counted undo.
+        let seeded = index != nil && candidate.app == nil
         candidate.app = app
         let newDay = candidate.undoCount > 0 && candidate.lastCountedDay != day
         candidate.evidence += weight + (newDay ? options.newDayBonus : 0)
@@ -376,6 +382,12 @@ public struct WordRules: Hashable, Sendable {
         }
         let question = LearningQuestion(word: normalized, app: app,
                                         reachedElsewhere: !otherApps(normalized, than: app).isEmpty)
+        if !seeded, candidate.undoCount >= options.undosToLearn,
+           let entry = answer(question, .here, at: seconds, readings: readings, options: options)
+        {
+            return LearningStep(outcome: .learned, evidence: candidate.evidence, threshold: candidate.threshold,
+                                oldRule: oldRule, learned: entry)
+        }
         return LearningStep(outcome: .ask, evidence: candidate.evidence, threshold: candidate.threshold,
                             oldRule: oldRule, question: question)
     }
@@ -383,7 +395,8 @@ public struct WordRules: Hashable, Sendable {
     /// The user's answer to a `LearningQuestion`. "Только здесь" learns the
     /// word for its app, or everywhere when it is learned or ripe in another
     /// app too (`LearningOptions.appsForEverywhere`) or the app is unknown;
-    /// "Везде" learns it everywhere; "Нет" starts its evidence over. Returns
+    /// "Везде" learns it everywhere; "Нет" starts its evidence and its undos
+    /// over. Returns
     /// the entry learned, if any. Does nothing for a word put on another
     /// list in the meantime, for a candidate that `unlearn` or `forget` took
     /// away since the question, and for a word learned everywhere already.
@@ -398,7 +411,10 @@ public struct WordRules: Hashable, Sendable {
               !learned.contains(where: { $0.word == word && $0.app == nil })
         else { return nil }
         if answer == .no {
-            for index in asked { candidates[index].evidence = 0 }
+            for index in asked {
+                candidates[index].evidence = 0
+                candidates[index].undoCount = 0
+            }
             return nil
         }
         guard isLearnable(word, readings: readings, app: question.app) else { return nil }
@@ -480,6 +496,27 @@ public struct WordRules: Hashable, Sendable {
         candidates.removeAll { $0.word == normalized }
         learned.append(entry)
         return entry
+    }
+
+    /// «Forget» on the hint that told about a learning: takes that learning
+    /// back. `entry` is what it learned, `app` the app of the undo that taught
+    /// it, `before` the rules just before it. The entries of the word that it
+    /// replaced come back, and, after an entry for every app, the candidates of
+    /// the other apps; the app's own candidate does not, so its count starts
+    /// over. An entry changed since is only removed, and one that is gone
+    /// leaves everything as it is. Returns what was removed.
+    @discardableResult
+    public mutating func takeBack(_ entry: LearnedWord, taughtIn app: String?, before: WordRules) -> LearnedWord? {
+        guard let index = learned.firstIndex(where: { $0.id == entry.id }) else { return nil }
+        let current = learned.remove(at: index)
+        guard current == entry else { return current }
+        learned += before.learned.filter { $0.word == entry.word && (entry.app == nil || $0.app == entry.app) }
+        if entry.app == nil {
+            candidates += before.candidates.filter { old in
+                old.word == entry.word && !old.covers(app) && !candidates.contains { $0.id == old.id }
+            }
+        }
+        return current
     }
 
     /// The user retyped a word by hand into the other layout: a learned copy
